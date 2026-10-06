@@ -1,0 +1,31 @@
+#!/bin/bash
+
+# omarchy:summary=Reload the touchpad and TrackPoint drivers (for a touchpad that stopped responding)
+# omarchy:requires-sudo=true
+#
+# omarchy-gentoo replacement. ThinkPads like the T480 drive the touchpad over
+# SMBus (rmi_smbus) with the TrackPoint passed through to psmouse; upstream's
+# helper only handles intel_quicki2c.
+
+set -e
+
+reload() {
+	local module
+	for module in "$@"; do sudo modprobe -r "$module" || true; done
+	for module in "$@"; do sudo modprobe "$module"; done
+}
+
+if lsmod | grep -q '^rmi_smbus '; then
+	echo "Reloading rmi_smbus (touchpad) and psmouse (TrackPoint)..."
+	reload psmouse rmi_smbus
+elif lsmod | grep -q '^intel_quicki2c '; then
+	echo "Reloading intel_quicki2c..."
+	reload intel_quicki2c
+elif lsmod | grep -q '^psmouse '; then
+	echo "Reloading psmouse..."
+	reload psmouse
+else
+	echo "No known touchpad driver loaded." >&2
+	exit 1
+fi
+echo "Done; the touchpad should respond again in a second."

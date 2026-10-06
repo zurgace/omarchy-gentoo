@@ -1,0 +1,12 @@
+#!/bin/bash
+
+# omarchy:summary=Set the clock from network time now (chrony)
+# omarchy:requires-sudo=true
+#
+# omarchy-gentoo replacement for Omarchy's systemd-timesyncd restart.
+
+set -e
+
+echo "Stepping the clock to network time..."
+sudo chronyc makestep
+chronyc tracking | grep -E '^(Reference ID|System time|Last offset)'

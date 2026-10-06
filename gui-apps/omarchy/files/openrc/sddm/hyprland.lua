@@ -12,4 +12,9 @@ hl.config({
   debug = {
     enable_stdout_logs = true,
   },
+
+  -- The login screen is a native Wayland client; no need to start Xwayland.
+  xwayland = {
+    enabled = false,
+  },
 })

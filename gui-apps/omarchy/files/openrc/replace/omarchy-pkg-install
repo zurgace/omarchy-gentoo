@@ -1,0 +1,23 @@
+#!/bin/bash
+
+# omarchy:summary=Search Gentoo's repositories and install a package
+# omarchy:requires-sudo=true
+#
+# omarchy-gentoo replacement for Omarchy's pacman/AUR picker (Install > Package).
+
+set -uo pipefail
+
+query=$(gum input --prompt "Search: " --placeholder "package name or description") || exit 0
+[[ -n ${query// /} ]] || exit 0
+
+# qsearch reads Portage's metadata cache, so this is quick. Match names and
+# descriptions; each line is "category/package: description".
+choice=$({
+	qsearch "$query"
+	qsearch -S "$query"
+} 2>/dev/null | sort -u | head -n 300 | gum filter --height 20 --placeholder "Pick a package") || exit 0
+atom=${choice%%:*}
+[[ -n $atom ]] || exit 0
+
+echo "Installing $atom. Review what emerge will build, then answer the prompt."
+sudo emerge --ask --verbose "$atom"

@@ -1,0 +1,21 @@
+#!/bin/bash
+
+# omarchy:summary=Remove a package you installed, and whatever only it needed
+# omarchy:requires-sudo=true
+#
+# omarchy-gentoo replacement for Omarchy's pacman picker (Remove > Package).
+# Lists the world set (packages installed on purpose), minus what the desktop
+# and boot rely on.
+
+set -uo pipefail
+
+protected='^(gui-apps/omarchy|gui-wm/hyprland|x11-misc/sddm|gui-libs/display-manager-init|sys-kernel/.*|sys-boot/grub|sys-firmware/.*|sys-fs/btrfs-progs|app-admin/sudo|sys-auth/(elogind|polkit)|sys-apps/dbus|net-misc/networkmanager|app-portage/gentoolkit|app-eselect/eselect-repository)$'
+
+atom=$(grep -v -E "$protected" /var/lib/portage/world | gum filter --height 20 --placeholder "Remove which package?") || exit 0
+[[ -n $atom ]] || exit 0
+
+sudo emerge --deselect "$atom" || exit 1
+if ! sudo emerge --ask --depclean "$atom"; then
+	echo "Not removed; keeping $atom selected."
+	sudo emerge --noreplace "$atom" >/dev/null 2>&1
+fi

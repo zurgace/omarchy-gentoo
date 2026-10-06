@@ -1,0 +1,49 @@
+#!/bin/bash
+
+# omarchy:summary=Update the system: sync Gentoo's repositories, upgrade @world, clean up
+# omarchy:requires-sudo=true
+#
+# omarchy-gentoo replacement for Omarchy's pacman-based updater. Runs from
+# Update > Omarchy, the bar's update icon, and `omarchy update`.
+
+set -uo pipefail
+
+step() {
+	printf '\n\033[1;32m==> %s\033[0m\n' "$*"
+}
+
+echo "Updating the system with emerge. Gentoo's binary packages are used where"
+echo "they match; everything else compiles, which can take a while on this laptop."
+sudo -v || exit 1
+
+if command -v snapper >/dev/null && [[ $(findmnt -no FSTYPE /) == btrfs ]]; then
+	step "Snapshot / (rollback point)"
+	sudo snapper --config root create --cleanup-algorithm number --print-number \
+		--description "before system update" || true
+fi
+
+step "Sync repositories"
+sudo emaint --auto sync || exit 1
+
+step "Upgrade @world (review the list, then answer the prompt)"
+sudo emerge --ask --verbose --update --deep --newuse @world || exit 1
+
+step "Remove packages nothing needs any more"
+sudo emerge --ask --depclean || true
+
+if portageq list_preserved_libs / >/dev/null 2>&1; then
+	step "Rebuild packages still using replaced libraries"
+	sudo emerge --ask @preserved-rebuild || true
+fi
+
+news=$(eselect news count new 2>/dev/null || echo 0)
+if ((news > 0)); then
+	step "Gentoo news ($news unread)"
+	eselect news read new
+fi
+
+if [[ -n $(sudo -n find /etc -name '._cfg????_*' -print -quit 2>/dev/null) ]]; then
+	step "Some configuration files have updates waiting; review them with: sudo dispatch-conf"
+fi
+
+omarchy-shell -q omarchy.system-update clear >/dev/null 2>&1 || true
