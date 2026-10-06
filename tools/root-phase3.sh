@@ -33,12 +33,12 @@ if [[ -f /etc/sddm.conf.d/._cfg0000_01gentoo.conf ]]; then
 	mv -f /etc/sddm.conf.d/._cfg0000_01gentoo.conf /etc/sddm.conf.d/01gentoo.conf
 fi
 
-step "5/5 Turn Omarchy's login screen back on, from the next login"
+step "5/5 Turn Omarchy's login screen back on, from the next boot"
 install -m 0644 /usr/share/omarchy-openrc/sddm/10-omarchy.conf /etc/sddm.conf.d/10-omarchy.conf
 
 cat <<'EOF'
 
-Phase 3 complete. Log out (Super+Escape > Log out) or reboot to get the login screen.
+Phase 3 complete. Reboot to get the login screen (SDDM only reads its config when it starts).
 Expect a few seconds of black screen while the login screen starts, and again after
 the password while the session and the Omarchy shell start. Roughly how long each
 black stretch lasts is useful to know.

@@ -51,7 +51,7 @@ STOP_CHARGE_THRESH_BAT1=80
 EOF
 tlp start
 
-step "6/7 Omarchy login screen (SDDM's Wayland greeter on Hyprland), from the next login"
+step "6/7 Omarchy login screen (SDDM's Wayland greeter on Hyprland), from the next boot"
 install -m 0644 /usr/share/omarchy-openrc/sddm/10-omarchy.conf /etc/sddm.conf.d/10-omarchy.conf
 
 step "7/7 Remove the pre-Omarchy desktop tools and whatever only they needed"
@@ -61,7 +61,7 @@ emerge --ask --depclean
 
 cat <<'EOF'
 
-Phase 2 complete. Log out (Super+Escape > Log out) to get Omarchy's login screen.
+Phase 2 complete. Reboot to get Omarchy's login screen (SDDM only reads its config when it starts).
 If it does not come up: Ctrl+Alt+F3, log in, then run
-  sudo rm /etc/sddm.conf.d/10-omarchy.conf && sudo rc-service display-manager restart
+  sudo rm /etc/sddm.conf.d/10-omarchy.conf && sudo reboot
 EOF

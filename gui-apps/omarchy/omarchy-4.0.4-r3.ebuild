@@ -16,6 +16,7 @@ KEYWORDS="~amd64"
 
 # Lean core: the desktop, its shell, and what Omarchy's scripts call at runtime.
 # Optional apps (nautilus, neovim, btop, screen recorder, OCR, ...) are left out.
+# foot >= 1.26: Omarchy's theme templates write [colors-dark] sections.
 RDEPEND="
 	app-misc/brightnessctl
 	app-misc/gum-bin
@@ -24,7 +25,7 @@ RDEPEND="
 	dev-vcs/git
 	gnome-base/dconf
 	gnome-base/gnome-keyring
-	gui-apps/foot
+	>=gui-apps/foot-1.26
 	gui-apps/grim
 	gui-apps/hyprpicker
 	gui-apps/hyprsunset
