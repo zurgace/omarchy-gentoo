@@ -1,0 +1,15 @@
+--- a/default/hypr/autostart.lua	2026-10-06 16:23:22.005111405 -0400
++++ b/default/hypr/autostart.lua	2026-10-06 16:23:32.347363128 -0400
+@@ -1,7 +1,9 @@
+ hl.on("hyprland.start", function()
+-  -- Slow app launch fix -- set systemd vars before starting session services.
+-  hl.exec_cmd("systemctl --user import-environment $(env | cut -d'=' -f 1)")
+-  hl.exec_cmd("dbus-update-activation-environment --systemd --all")
++  -- OpenRC (omarchy-gentoo): there is no systemd user manager, so only hand the
++  -- session environment to D-Bus activation, then start the replacements for
++  -- Omarchy's systemd user units (sleep lock, bt-agent, monitor recovery).
++  hl.exec_cmd("dbus-update-activation-environment --all")
++  hl.exec_cmd("/usr/libexec/omarchy-openrc/omarchy-openrc-session-services")
+ 
+   hl.exec_cmd("omarchy-launch-shell")
+   hl.exec_cmd("omarchy-provision-first-run")

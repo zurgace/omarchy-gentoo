@@ -1,0 +1,86 @@
+#!/bin/bash
+# omarchy-openrc stand-in for `systemd-run --user`:
+#   --on-active=SPAN cmd...  run cmd after SPAN in the background; listed by
+#                            `systemctl --user list-timers` and cancelled by
+#                            `systemctl --user stop` (reminders, delayed reboot)
+#   --scope cmd...           run cmd in the foreground
+#   cmd...                   run cmd detached from the caller
+
+unit= on_active= scope=0 workdir=
+envs=()
+while (($#)); do
+	case $1 in
+	--) shift; break ;;
+	--unit=*) unit=${1#*=} ;;
+	-u | --unit) unit=$2; shift ;;
+	--on-active=*) on_active=${1#*=} ;;
+	--on-active) on_active=$2; shift ;;
+	--scope) scope=1 ;;
+	--setenv=*) envs+=("${1#*=}") ;;
+	-E | --setenv) envs+=("$2"); shift ;;
+	--working-directory=*) workdir=${1#*=} ;;
+	-p | --property | --timer-property | --description | --slice | --nice | --service-type | --uid | --gid | -M | --machine | -H | --host) shift ;;
+	-*) ;;
+	*) break ;;
+	esac
+	shift
+done
+
+if (($# == 0)); then
+	echo "systemd-run (omarchy-openrc): no command given" >&2
+	exit 1
+fi
+
+for kv in "${envs[@]}"; do
+	export "${kv?}"
+done
+if [[ -n $workdir ]]; then
+	cd "$workdir" || exit 1
+fi
+
+((scope)) && exec "$@"
+
+if [[ -z $on_active ]]; then
+	setsid -f "$@" </dev/null >/dev/null 2>&1
+	exit 0
+fi
+
+# systemd time span ("2s", "5m", "1h 30min", "100ms", bare seconds) -> microseconds
+span_us() {
+	local s=${1// /} total=0 n u
+	[[ -n $s ]] || return 1
+	while [[ -n $s ]]; do
+		[[ $s =~ ^([0-9]+)([a-z]*)(.*)$ ]] || return 1
+		n=${BASH_REMATCH[1]} u=${BASH_REMATCH[2]} s=${BASH_REMATCH[3]}
+		case $u in
+		us | usec) ;;
+		ms | msec) n=$((n * 1000)) ;;
+		"" | s | sec | second | seconds) n=$((n * 1000000)) ;;
+		m | min | minute | minutes) n=$((n * 60000000)) ;;
+		h | hr | hour | hours) n=$((n * 3600000000)) ;;
+		d | day | days) n=$((n * 86400000000)) ;;
+		*) return 1 ;;
+		esac
+		total=$((total + n))
+	done
+	echo "$total"
+}
+
+if ! delay_us=$(span_us "$on_active"); then
+	echo "systemd-run (omarchy-openrc): unsupported time span '$on_active'" >&2
+	exit 1
+fi
+
+timers=${XDG_RUNTIME_DIR:-/run/user/$UID}/omarchy-openrc/timers
+mkdir -p "$timers"
+name=${unit:-run-$$-$RANDOM}
+name=${name%.service}
+name=${name%.timer}
+state=$timers/$name
+
+printf 'next=%s\n' "$(($(date +%s%N) / 1000 + delay_us))" >"$state"
+setsid bash -c 'sleep "$1"; rm -f "$2"; shift 2; exec "$@"' omarchy-timer \
+	"$((delay_us / 1000000)).$(printf '%06d' $((delay_us % 1000000)))" "$state" "$@" \
+	</dev/null >/dev/null 2>&1 &
+[[ -e $state ]] && printf 'pid=%s\n' "$!" >>"$state"
+exit 0

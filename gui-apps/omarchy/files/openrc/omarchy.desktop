@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Omarchy
+Comment=Omarchy (Hyprland + Quickshell) on OpenRC
+Exec=/usr/bin/omarchy-session
+TryExec=/usr/bin/omarchy-session
+Type=Application
+DesktopNames=Hyprland

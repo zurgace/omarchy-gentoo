@@ -1,0 +1,30 @@
+#!/bin/bash
+# omarchy-openrc stand-in for systemd-cat. There is no journal, so output goes to
+# ~/.local/state/omarchy/logs/<identifier>.log (the journalctl stand-in reads it).
+#   systemd-cat [-t identifier] [-p priority] [--] [cmd args...]
+
+tag=
+while (($#)); do
+	case $1 in
+	--) shift; break ;;
+	-t | --identifier) tag=$2; shift 2 ;;
+	--identifier=*) tag=${1#*=}; shift ;;
+	-p | --priority | --stderr-priority) shift 2 ;;
+	-*) shift ;;
+	*) break ;;
+	esac
+done
+
+dir=${XDG_STATE_HOME:-$HOME/.local/state}/omarchy/logs
+mkdir -p "$dir"
+tag=${tag:-${1##*/}}
+log=$dir/${tag:-systemd-cat}.log
+
+# Keep the current log and one previous one, rotated at ~4 MiB on start.
+if [[ -f $log ]] && (($(stat -c %s "$log") > 4194304)); then
+	mv -f "$log" "$log.1"
+fi
+printf '\n==== %s: %s\n' "$(date '+%F %T')" "${*:-stdin}" >>"$log"
+
+(($#)) || exec cat >>"$log"
+exec "$@" >>"$log" 2>&1

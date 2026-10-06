@@ -1,0 +1,199 @@
+#!/bin/bash
+# omarchy-openrc stand-in for the parts of systemctl Omarchy's runtime scripts use:
+#   power verbs (reboot, poweroff, suspend, ...)  -> loginctl (elogind)
+#   --user units (start, stop, restart, ...)      -> OpenRC user services (rc-service --user)
+#   --user timers (list-timers, stop)             -> timers created by the systemd-run stand-in
+#   environment verbs                             -> no-ops: there is no user manager
+# Anything else fails loudly instead of pretending to work.
+
+user=0 now=0 json=0 legend=1
+args=()
+while (($#)); do
+	case $1 in
+	--user) user=1 ;;
+	--system) user=0 ;;
+	--now) now=1 ;;
+	--output=json*) json=1 ;;
+	-o | --output) [[ ${2:-} == json* ]] && json=1; shift ;;
+	--no-legend) legend=0 ;;
+	-p | -s | -t | --property | --signal | --kill-whom | --state | --type) shift ;;
+	-*) ;;
+	*) args+=("$1") ;;
+	esac
+	shift
+done
+set -- "${args[@]}"
+verb=${1:-}
+(($#)) && shift
+
+case $verb in
+reboot | poweroff | suspend | hibernate | hybrid-sleep | suspend-then-hibernate)
+	exec loginctl "$verb"
+	;;
+halt)
+	exec loginctl poweroff
+	;;
+esac
+
+if ((!user)); then
+	if [[ $verb == is-active ]]; then
+		rc=0
+		for unit; do
+			if rc-service -q "${unit%.service}" status >/dev/null 2>&1; then echo active; else echo inactive; rc=3; fi
+		done
+		exit $rc
+	fi
+	echo "systemctl (omarchy-openrc): system services are managed by OpenRC (rc-service, rc-update)" >&2
+	exit 1
+fi
+
+timers=${XDG_RUNTIME_DIR:-/run/user/$UID}/omarchy-openrc/timers
+runlevel=${XDG_CONFIG_HOME:-$HOME/.config}/rc/runlevels/default
+rc=0
+
+service_of() {
+	local unit=${1%.service}
+	printf '%s' "${unit%.socket}"
+}
+
+have_service() {
+	[[ -x /etc/user/init.d/$1 || -x ${XDG_CONFIG_HOME:-$HOME/.config}/rc/init.d/$1 ]]
+}
+
+not_found() {
+	echo "Failed to $verb $1: Unit $1 not found." >&2
+	rc=5
+}
+
+# Timers are named after their unit; stopping either NAME.timer or NAME.service
+# cancels the pending command.
+stop_timer() {
+	local file=$timers/${1%.*} pid
+	[[ -f $file ]] || return 1
+	pid=$(sed -n 's/^pid=//p' "$file")
+	[[ -n $pid ]] && kill -- "-$pid" 2>/dev/null
+	rm -f "$file"
+}
+
+list_timers() {
+	local file name next pid pattern match row first=1
+	local now_us=$(($(date +%s%N) / 1000))
+	local -a rows=()
+	shopt -s nullglob
+	for file in "$timers"/*; do
+		name=${file##*/}
+		next=$(sed -n 's/^next=//p' "$file")
+		pid=$(sed -n 's/^pid=//p' "$file")
+		if [[ -n $pid ]] && ! kill -0 "$pid" 2>/dev/null; then
+			rm -f "$file"
+			continue
+		fi
+		if (($#)); then
+			match=0
+			for pattern; do
+				# shellcheck disable=SC2053 # patterns are globs on purpose
+				[[ $name.timer == $pattern || $name.service == $pattern ]] && match=1
+			done
+			((match)) || continue
+		fi
+		rows+=("$name $next")
+	done
+
+	if ((json)); then
+		printf '['
+		for row in "${rows[@]}"; do
+			((first)) || printf ','
+			first=0
+			printf '{"unit":"%s.timer","next":%s,"left":%s,"last":null,"passed":null,"activates":"%s.service"}' \
+				"${row% *}" "${row#* }" "$((${row#* } - now_us))" "${row% *}"
+		done
+		printf ']\n'
+		return
+	fi
+
+	((legend)) && printf '%-30s %-8s %-4s %-6s %-44s %s\n' NEXT LEFT LAST PASSED UNIT ACTIVATES
+	for row in "${rows[@]}"; do
+		name=${row% *}
+		next=${row#* }
+		printf '%-30s %-8s %-4s %-6s %-44s %s\n' "$(date -d "@$((next / 1000000))" '+%a %F %T %Z')" \
+			"$(((next - now_us) / 1000000))s" - - "$name.timer" "$name.service"
+	done
+	((legend)) && printf '\n%d timers listed.\n' "${#rows[@]}"
+}
+
+case $verb in
+start | restart | reload | reload-or-restart)
+	for unit; do
+		service=$(service_of "$unit")
+		have_service "$service" || { not_found "$unit"; continue; }
+		[[ $verb == reload-or-restart ]] && verb=restart
+		rc-service --user "$service" "$verb" || rc=1
+	done
+	;;
+try-restart | try-reload-or-restart)
+	for unit; do
+		service=$(service_of "$unit")
+		have_service "$service" || continue
+		if rc-service --user "$service" status >/dev/null 2>&1; then
+			rc-service --user "$service" restart || rc=1
+		fi
+	done
+	;;
+stop | kill)
+	for unit; do
+		stop_timer "$unit" && continue
+		service=$(service_of "$unit")
+		have_service "$service" || continue
+		rc-service --user "$service" stop || rc=1
+	done
+	;;
+is-active)
+	for unit; do
+		service=$(service_of "$unit")
+		if have_service "$service" && rc-service --user "$service" status >/dev/null 2>&1; then
+			echo active
+		else
+			echo inactive
+			rc=3
+		fi
+	done
+	;;
+is-enabled)
+	for unit; do
+		if [[ -e $runlevel/$(service_of "$unit") ]]; then echo enabled; else echo disabled; rc=1; fi
+	done
+	;;
+enable | disable)
+	for unit; do
+		service=$(service_of "$unit")
+		have_service "$service" || { not_found "$unit"; continue; }
+		if [[ $verb == enable ]]; then
+			rc-update --user add "$service" default >/dev/null || rc=1
+			((now)) && { rc-service --user "$service" start || rc=1; }
+		else
+			rc-update --user del "$service" default >/dev/null 2>&1
+			((now)) && rc-service --user "$service" stop
+		fi
+	done
+	;;
+status)
+	for unit; do
+		service=$(service_of "$unit")
+		have_service "$service" || { not_found "$unit"; continue; }
+		rc-service --user "$service" status || rc=3
+	done
+	;;
+list-timers)
+	list_timers "$@"
+	;;
+show-environment)
+	env | sort
+	;;
+import-environment | set-environment | unset-environment | daemon-reload | daemon-reexec | reset-failed | cancel) ;;
+*)
+	echo "systemctl (omarchy-openrc): '$verb' is not supported for user units" >&2
+	rc=1
+	;;
+esac
+
+exit $rc

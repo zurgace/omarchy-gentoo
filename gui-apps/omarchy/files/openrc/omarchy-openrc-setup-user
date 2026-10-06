@@ -1,0 +1,175 @@
+#!/bin/bash
+# First-login setup for Omarchy on Gentoo/OpenRC. omarchy-session runs it once,
+# before Hyprland starts; run it by hand with --force to redo it.
+#
+# Mirrors Omarchy's own first-login user setup, minus the Arch/systemd parts:
+#   1. backs up the configs it replaces to ~/.local/state/omarchy-openrc/backup-<time>/
+#   2. moves a non-Omarchy ~/.config/hypr to ~/.config/hypr-legacy (the
+#      "Hyprland (pre-Omarchy)" session) and drops its PipeWire autostarts,
+#      which now run as OpenRC user services
+#   3. enables and starts the OpenRC user services dbus, pipewire,
+#      pipewire-pulse and wireplumber
+#   4. seeds Omarchy's user configs and state, and sets the theme
+#   5. marks Omarchy's own first-run steps as done (they assume Arch and systemd)
+
+set -euo pipefail
+
+if ((EUID == 0)); then
+	echo "Run omarchy-openrc-setup-user as the desktop user, not root." >&2
+	exit 1
+fi
+
+force=0
+[[ ${1:-} == --force ]] && force=1
+
+export OMARCHY_PATH=${OMARCHY_PATH:-/usr/share/omarchy}
+export PATH="/usr/libexec/omarchy-openrc/shims:$OMARCHY_PATH/bin:$PATH"
+
+state=${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-openrc
+mkdir -p "$state"
+if [[ -f $state/user-setup-done ]] && ((!force)); then
+	echo "Already set up; rerun with --force to redo it."
+	exit 0
+fi
+
+log() {
+	printf '[omarchy-openrc-setup-user] %s\n' "$*"
+}
+
+# 1. Back up what gets replaced.
+backup=$state/backup-$(date +%Y%m%d-%H%M%S)
+mkdir -p "$backup"
+(
+	cd "$HOME"
+	for path in .config/hypr .config/hypr-legacy .config/foot .config/alacritty .config/imv \
+		.config/btop .config/omarchy .config/wireplumber .XCompose; do
+		if [[ -e $path ]]; then
+			cp -a --parents "$path" "$backup/"
+		fi
+	done
+)
+log "backed up existing configs to $backup"
+
+# 2. Keep the pre-Omarchy Hyprland config bootable.
+hypr=$HOME/.config/hypr
+legacy=$HOME/.config/hypr-legacy
+if [[ -d $hypr ]] && ! grep -qs 'default.hypr.omarchy' "$hypr/hyprland.lua"; then
+	if [[ -e $legacy ]]; then
+		rm -rf "$hypr" # already kept as hypr-legacy, and backed up above
+	else
+		mv "$hypr" "$legacy"
+		if [[ -f $legacy/hyprland.lua ]]; then
+			sed -i \
+				-e '/hl\.exec_cmd("pipewire")/d' \
+				-e '/hl\.exec_cmd("wireplumber")/d' \
+				-e '/hl\.exec_cmd("pipewire-pulse")/d' \
+				-e 's|hl\.exec_cmd("hypridle")|hl.exec_cmd("hypridle -c " .. os.getenv("HOME") .. "/.config/hypr-legacy/hypridle.conf")|' \
+				-e 's|hl\.dsp\.exec_cmd("hyprlock")|hl.dsp.exec_cmd("hyprlock -c " .. os.getenv("HOME") .. "/.config/hypr-legacy/hyprlock.conf")|' \
+				"$legacy/hyprland.lua"
+		fi
+		if [[ -f $legacy/hypridle.conf ]]; then
+			sed -i 's#|| hyprlock$#|| hyprlock -c ~/.config/hypr-legacy/hyprlock.conf#' "$legacy/hypridle.conf"
+		fi
+		log "moved the previous Hyprland config to $legacy"
+	fi
+fi
+
+# 3. Session bus and audio as OpenRC user services (replaces systemd's user units).
+for service in dbus pipewire pipewire-pulse wireplumber; do
+	rc-update --user add "$service" default >/dev/null 2>&1 || true
+done
+for service in dbus pipewire pipewire-pulse wireplumber; do
+	rc-service --user "$service" start >/dev/null 2>&1 || log "warning: could not start user service $service"
+done
+if [[ -S ${XDG_RUNTIME_DIR:-/run/user/$UID}/bus ]]; then
+	export DBUS_SESSION_BUS_ADDRESS=unix:path=${XDG_RUNTIME_DIR:-/run/user/$UID}/bus
+fi
+
+# 4. Omarchy's user configs (the parts this install uses), state and theme.
+mkdir -p "$HOME/.config"
+for dir in hypr foot omarchy imv btop wireplumber; do
+	mkdir -p "$HOME/.config/$dir"
+	cp -R "$OMARCHY_PATH/config/$dir/." "$HOME/.config/$dir/"
+done
+
+# Omarchy's monitors.lua assumes a HiDPI panel (GDK_SCALE=2). Below 1440 px tall
+# (this T480's 1366x768, or a 1080p panel) that doubles GTK and XWayland apps.
+panel=
+for modes in /sys/class/drm/card*-eDP-*/modes; do
+	[[ -r $modes ]] && read -r panel <"$modes" && break
+done
+if [[ $panel =~ ^[0-9]+x([0-9]+)$ ]] && ((BASH_REMATCH[1] < 1440)); then
+	sed -i \
+		-e 's/^local omarchy_gdk_scale = .*/local omarchy_gdk_scale = 1/' \
+		-e 's/^local omarchy_monitor_scale = .*/local omarchy_monitor_scale = 1/' \
+		"$HOME/.config/hypr/monitors.lua"
+	log "internal panel is $panel: using 1x scaling"
+fi
+
+# Nautilus is not part of the lean install; point the file-manager key at Thunar.
+if ! command -v nautilus >/dev/null && command -v thunar >/dev/null &&
+	! grep -q 'omarchy-openrc: file manager' "$HOME/.config/hypr/bindings.lua"; then
+	cat >>"$HOME/.config/hypr/bindings.lua" <<'EOF'
+
+-- omarchy-openrc: file manager is Thunar (Nautilus is not installed).
+hl.unbind("SUPER + SHIFT + F")
+o.bind("SUPER + SHIFT + F", "File manager", o.launch("thunar"))
+EOF
+fi
+
+# Alacritty stays installed: give it Omarchy's config but keep this user's
+# Shift+Return (ESC CR, as Claude Code's /terminal-setup writes it).
+mkdir -p "$HOME/.config/alacritty"
+cp "$OMARCHY_PATH/config/alacritty/alacritty.toml" "$HOME/.config/alacritty/alacritty.toml"
+sed -i '/key = "Return", mods = "Shift",/c\{ key = "Return", mods = "Shift", chars = "\\u001B\\r" },' \
+	"$HOME/.config/alacritty/alacritty.toml"
+sed -i \
+	-e 's|^# Send Shift+Return as CSI-u.*$|# Send Shift+Return as ESC CR, which Claude Code reads as a newline (same as alacritty).|' \
+	-e 's|^\\x1b\[13;2u=Shift+Return$|\\x1b\\x0d=Shift+Return|' \
+	"$HOME/.config/foot/foot.ini"
+
+mkdir -p "$HOME/.local/state/omarchy/toggles/hypr" "$HOME/.local/state/omarchy/migrations" \
+	"$HOME/.local/state/omarchy/defaults" "$HOME/.config/omarchy/branding"
+seed() {
+	[[ -e $2 ]] || cp "$1" "$2"
+}
+seed "$OMARCHY_PATH/default/hypr/toggles/flags.lua" "$HOME/.local/state/omarchy/toggles/hypr/flags.lua"
+seed "$OMARCHY_PATH/logo.txt" "$HOME/.config/omarchy/branding/screensaver.txt"
+seed "$OMARCHY_PATH/icon.txt" "$HOME/.config/omarchy/branding/about.txt"
+# A fresh install has nothing to migrate: mark every shipped migration as applied.
+for migration in "$OMARCHY_PATH"/migrations/*.sh; do
+	touch "$HOME/.local/state/omarchy/migrations/${migration##*/}"
+done
+# Neovim is not part of the lean install; use vim until it is.
+if ! command -v nvim >/dev/null && [[ ! -e $HOME/.local/state/omarchy/defaults/editor ]]; then
+	echo vim >"$HOME/.local/state/omarchy/defaults/editor"
+fi
+
+if [[ ! -e $HOME/.XCompose ]] || ((force)); then
+	name=$(git config --global user.name 2>/dev/null || true)
+	email=$(git config --global user.email 2>/dev/null || true)
+	cat >"$HOME/.XCompose" <<EOF
+include "$OMARCHY_PATH/default/xcompose"
+<Multi_key> <space> <n> : "$name"
+<Multi_key> <space> <e> : "$email"
+EOF
+fi
+
+if [[ ! -s $HOME/.local/state/omarchy/current/theme.name ]] || ((force)); then
+	OMARCHY_THEME_HEADLESS=1 omarchy-theme-set "Tokyo Night"
+	touch "$state/apply-theme-on-login"
+fi
+mkdir -p "$HOME/.config/btop/themes"
+ln -snf "$HOME/.local/state/omarchy/current/theme/btop.theme" "$HOME/.config/btop/themes/current.theme"
+
+if command -v gsettings >/dev/null; then
+	gsettings set org.gnome.desktop.interface color-scheme prefer-dark || true
+	gsettings set org.gnome.desktop.interface gtk-theme Adwaita-dark || true
+	gsettings set org.gnome.desktop.interface gtk-enable-primary-paste true || true
+fi
+
+# 5. Omarchy's own first-run (Arch/systemd specific) is covered above.
+omarchy-done mark finalize-user
+omarchy-done mark first-run-user
+touch "$state/user-setup-done"
+log "done"

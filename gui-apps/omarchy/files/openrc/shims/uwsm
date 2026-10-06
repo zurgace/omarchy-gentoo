@@ -1,0 +1,30 @@
+#!/bin/bash
+# omarchy-openrc stand-in for uwsm. The session itself is started by
+# omarchy-session; this covers the calls Omarchy's scripts make at runtime.
+
+case ${1:-} in
+app)
+	shift
+	exec uwsm-app "$@"
+	;;
+stop)
+	# Leave Hyprland; omarchy-session ends with it and SDDM takes over.
+	command -v hyprshutdown >/dev/null && exec hyprshutdown
+	exec hyprctl dispatch 'hl.dsp.exit()'
+	;;
+check)
+	case ${2:-} in
+	is-active) pgrep -u "$UID" -x Hyprland >/dev/null ;;
+	*) exit 1 ;;
+	esac
+	;;
+finalize)
+	shift
+	exec dbus-update-activation-environment WAYLAND_DISPLAY DISPLAY HYPRLAND_INSTANCE_SIGNATURE \
+		XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_SESSION_DESKTOP "$@"
+	;;
+*)
+	echo "uwsm (omarchy-openrc): '${1:-}' is not supported; the session is started by omarchy-session" >&2
+	exit 1
+	;;
+esac

@@ -1,0 +1,4 @@
+#!/bin/sh
+# omarchy-openrc: TLP's tlp-pd implements the power-profiles-daemon D-Bus API, and
+# tlpctl takes powerprofilesctl's commands (list, get, set, launch).
+exec tlpctl "$@"

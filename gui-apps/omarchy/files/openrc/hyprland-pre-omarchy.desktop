@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Hyprland (pre-Omarchy)
+Comment=Hyprland with the config from before Omarchy (~/.config/hypr-legacy)
+Exec=/usr/bin/omarchy-session --legacy
+TryExec=/usr/bin/omarchy-session
+Type=Application
+DesktopNames=Hyprland

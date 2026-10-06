@@ -1,0 +1,38 @@
+#!/bin/bash
+# Started from Omarchy's Hyprland autostart (patched for OpenRC). Replaces the
+# systemd user units Omarchy enables on Arch: omarchy-sleep-lock, bt-agent and
+# omarchy-recover-internal-monitor.
+
+respawn=/usr/libexec/omarchy-openrc/omarchy-openrc-respawn
+state=${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-openrc
+
+# Audio normally runs as OpenRC user services (rc-update --user show). If they
+# did not come up, fall back to Gentoo's launcher so the session still has sound.
+if ! pgrep -u "$UID" -x pipewire >/dev/null && command -v gentoo-pipewire-launcher >/dev/null; then
+	setsid -f gentoo-pipewire-launcher
+fi
+
+# Lock the screen before suspend: holds an elogind delay inhibitor and waits for
+# logind's PrepareForSleep signal.
+setsid -f "$respawn" sleep-lock omarchy-system-sleep-monitor
+
+# Bluetooth pairing agent.
+if [[ -d /sys/class/bluetooth ]] && command -v bt-agent >/dev/null; then
+	setsid -f "$respawn" bt-agent bt-agent -c NoInputNoOutput
+fi
+
+# Turn the internal display back on if Omarchy left it disabled.
+if [[ -f $HOME/.local/state/omarchy/toggles/hypr/internal-monitor-disable.lua ]]; then
+	setsid -f omarchy-hw-recover-internal-monitor
+fi
+
+# First Omarchy session: first-login setup could only set the theme headless,
+# before Hyprland started. Apply it to the apps once the shell is answering.
+if [[ -f $state/apply-theme-on-login ]]; then
+	(
+		timeout 60 omarchy-notification-wait
+		theme=$(<"$HOME/.local/state/omarchy/current/theme.name") &&
+			omarchy-theme-set "$theme" &&
+			rm -f "$state/apply-theme-on-login"
+	) >>"$state/first-theme.log" 2>&1 &
+fi

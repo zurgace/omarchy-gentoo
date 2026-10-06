@@ -1,0 +1,33 @@
+#!/bin/bash
+# omarchy-openrc stand-in for uwsm-app / `uwsm app`.
+# uwsm puts every app in its own systemd scope or service. Without systemd the
+# app simply runs in the session: scope mode execs in place (the caller decides
+# whether to background it), service mode detaches.
+#   uwsm-app [-s slice] [-t scope|service] [-a name] [-u unit] [-d desc] [-T] [--] cmd [args...]
+
+type=scope
+terminal=0
+while (($#)); do
+	case $1 in
+	--) shift; break ;;
+	-t) type=${2:-scope}; shift 2 ;;
+	-s | -a | -u | -d) shift 2 ;;
+	-T) terminal=1; shift ;;
+	-*) shift ;;
+	*) break ;;
+	esac
+done
+
+if (($# == 0)); then
+	echo "uwsm-app (omarchy-openrc): no command given" >&2
+	exit 2
+fi
+
+((terminal)) && set -- xdg-terminal-exec "$@"
+
+if [[ $type == service ]]; then
+	setsid -f "$@" </dev/null >/dev/null 2>&1
+	exit
+fi
+
+exec "$@"

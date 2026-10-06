@@ -1,0 +1,47 @@
+#!/bin/bash
+# omarchy-openrc-respawn NAME CMD [ARGS...]
+# Keeps CMD running for the life of the Hyprland session, standing in for the
+# Restart= settings of Omarchy's systemd user units. Output goes to
+# ~/.local/state/omarchy/logs/NAME.log. Gives up after 5 exits within a minute.
+
+name=${1:?usage: omarchy-openrc-respawn NAME CMD [ARGS...]}
+shift
+hypr_pid=$(pgrep -u "$UID" -n -x Hyprland) || exit 0
+log=${XDG_STATE_HOME:-$HOME/.local/state}/omarchy/logs/$name.log
+mkdir -p "${log%/*}"
+
+child=
+stop() {
+	[[ -n $child ]] && kill -- "-$child" 2>/dev/null
+	exit 0
+}
+trap stop TERM INT HUP
+
+exits=0
+window=$SECONDS
+while kill -0 "$hypr_pid" 2>/dev/null; do
+	printf '==== %s: starting %s\n' "$(date '+%F %T')" "$*" >>"$log"
+	setsid "$@" </dev/null >>"$log" 2>&1 &
+	child=$!
+	# Nothing else ends these processes once the session is over, so watch
+	# Hyprland and take the child's process group down with it.
+	while kill -0 "$child" 2>/dev/null; do
+		kill -0 "$hypr_pid" 2>/dev/null || stop
+		sleep 2 &
+		wait $!
+	done
+	wait "$child"
+	status=$?
+	printf '==== %s: exited with status %s\n' "$(date '+%F %T')" "$status" >>"$log"
+	child=
+
+	if ((SECONDS - window > 60)); then
+		exits=0
+		window=$SECONDS
+	fi
+	if ((++exits > 5)); then
+		printf '==== giving up after %d exits within a minute\n' "$exits" >>"$log"
+		exit 1
+	fi
+	sleep 2
+done

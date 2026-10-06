@@ -1,0 +1,36 @@
+#!/bin/bash
+# omarchy-openrc stand-in for journalctl: shows the per-identifier logs written by
+# the systemd-cat stand-in. The system log is /var/log/messages (sysklogd).
+#   journalctl [--user] -t identifier [-t ...] [-n lines] [-f]
+
+dir=${XDG_STATE_HOME:-$HOME/.local/state}/omarchy/logs
+tags=()
+lines=200
+follow=0
+while (($#)); do
+	case $1 in
+	-t | --identifier) tags+=("$2"); shift ;;
+	--identifier=*) tags+=("${1#*=}") ;;
+	-n | --lines) lines=$2; shift ;;
+	--lines=*) lines=${1#*=} ;;
+	-n[0-9]*) lines=${1#-n} ;;
+	-f | --follow) follow=1 ;;
+	-u | --unit | -S | --since | -U | --until | -o | --output | -p | --priority | -g | --grep) shift ;;
+	esac
+	shift
+done
+[[ $lines =~ ^[0-9]+$ ]] || lines=200
+
+if ((${#tags[@]} == 0)); then
+	echo "journalctl (omarchy-openrc): no journal on OpenRC. Session logs: $dir/*.log; system log: /var/log/messages" >&2
+	exit 1
+fi
+
+files=()
+for tag in "${tags[@]}"; do
+	[[ -f $dir/$tag.log ]] && files+=("$dir/$tag.log")
+done
+((${#files[@]})) || exit 0
+
+((follow)) && exec tail -n "$lines" -F "${files[@]}"
+exec tail -q -n "$lines" "${files[@]}"

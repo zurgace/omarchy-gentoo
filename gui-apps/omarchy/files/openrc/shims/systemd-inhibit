@@ -1,0 +1,3 @@
+#!/bin/sh
+# omarchy-openrc: elogind ships systemd-inhibit as elogind-inhibit (same options).
+exec elogind-inhibit "$@"
