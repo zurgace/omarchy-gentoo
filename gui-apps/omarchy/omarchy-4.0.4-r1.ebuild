@@ -38,6 +38,7 @@ RDEPEND="
 	media-fonts/nerdfonts[jetbrainsmono]
 	media-fonts/symbols-nerd-font
 	media-fonts/twemoji
+	media-libs/libpulse
 	media-video/pipewire
 	media-video/wireplumber
 	net-misc/networkmanager
@@ -46,12 +47,14 @@ RDEPEND="
 	net-wireless/bluez-tools
 	sys-apps/dbus
 	>=sys-apps/openrc-0.60
-	sys-apps/util-linux
+	sys-apps/util-linux[caps]
 	sys-apps/xdg-desktop-portal-gtk
 	sys-auth/elogind
 	sys-fs/inotify-tools
 	sys-power/tlp[ppd]
 	sys-power/upower
+	x11-libs/libnotify
+	x11-libs/libxkbcommon[tools]
 	x11-misc/xdg-terminal-exec
 	x11-misc/xdg-utils
 "
@@ -92,11 +95,14 @@ src_install() {
 	insinto /usr/share/xdg-terminal-exec
 	doins default/xdg-terminal-exec/hyprland-xdg-terminals.list
 
-	# SDDM greeter theme; enabled separately through /etc/sddm.conf.d.
+	# SDDM greeter theme and compositor config. Activated by copying
+	# /usr/share/omarchy-openrc/sddm/10-omarchy.conf into /etc/sddm.conf.d.
 	insinto /usr/share/sddm/themes
 	doins -r default/sddm/omarchy
 	insinto /usr/share/sddm
 	doins default/sddm/hyprland.lua
+	insinto /usr/share/omarchy-openrc/sddm
+	doins "${FILESDIR}"/openrc/sddm/{10-omarchy.conf,hyprland.lua}
 
 	insinto /usr/share/icons/hicolor/256x256/apps
 	newins icon.png omarchy.png
@@ -123,7 +129,7 @@ src_install() {
 	doexe "${FILESDIR}"/openrc/omarchy-openrc-{respawn,session-services,setup-user}
 	dobin "${FILESDIR}"/openrc/omarchy-session
 	insinto /usr/share/wayland-sessions
-	doins "${FILESDIR}"/openrc/{omarchy,hyprland-pre-omarchy}.desktop
+	doins "${FILESDIR}"/openrc/omarchy.desktop
 	insinto /etc/elogind/logind.conf.d
 	newins "${FILESDIR}"/openrc/logind-omarchy.conf 10-omarchy.conf
 	insinto /etc/pam.d
@@ -139,10 +145,12 @@ pkg_postinst() {
 	fi
 
 	elog "Log out and pick the \"Omarchy\" session in SDDM. The first login moves"
-	elog "~/.config/hypr to ~/.config/hypr-legacy (still bootable as the"
-	elog "\"Hyprland (pre-Omarchy)\" session), backs up the configs it replaces under"
-	elog "~/.local/state/omarchy-openrc/, and seeds Omarchy's user configs."
+	elog "~/.config/hypr to ~/.config/hypr-legacy, backs up the configs it replaces"
+	elog "under ~/.local/state/omarchy-openrc/, and seeds Omarchy's user configs."
 	elog "Session log: ~/.local/state/omarchy-openrc/session.log"
+	elog
+	elog "Omarchy's login screen: copy /usr/share/omarchy-openrc/sddm/10-omarchy.conf"
+	elog "into /etc/sddm.conf.d/ (delete it again to return to the X11 greeter)."
 }
 
 pkg_postrm() {
