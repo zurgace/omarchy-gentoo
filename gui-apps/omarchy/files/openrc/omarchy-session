@@ -5,15 +5,19 @@
 #   omarchy-session            Omarchy
 #   omarchy-session --legacy   plain Hyprland with ~/.config/hypr-legacy/hyprland.lua
 #
-# Log of the last start: ~/.local/state/omarchy-openrc/session.log
+# Logs in ~/.local/state/omarchy-openrc/: session.log (this start; the previous
+# one is session.log.1) and hyprland.log (Hyprland's own log, saved on exit,
+# since its runtime-dir copy is gone after a reboot).
 
 mode=omarchy
 [[ ${1:-} == --legacy ]] && mode=legacy
 
 state=${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-openrc
 mkdir -p "$state"
+[[ -f $state/session.log ]] && mv -f "$state/session.log" "$state/session.log.1"
 exec 3>&1 4>&2 >"$state/session.log" 2>&1
-echo "== $(date '+%F %T') omarchy-session ($mode)"
+stamp() { date '+%T.%3N'; }
+echo "== $(date '+%F') $(stamp) omarchy-session ($mode)"
 
 export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$UID}
 export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=Hyprland XDG_SESSION_DESKTOP=Hyprland
@@ -47,6 +51,7 @@ for _ in {1..50}; do
 done
 launcher=()
 if [[ -S $bus ]]; then
+	echo "$(stamp) user D-Bus ready"
 	export DBUS_SESSION_BUS_ADDRESS=unix:path=$bus
 else
 	echo "warning: no OpenRC user D-Bus at $bus; using a private session bus"
@@ -62,6 +67,24 @@ if [[ $mode == legacy ]]; then
 	fi
 fi
 
-echo "exec: ${launcher[*]} start-hyprland ${args[*]}"
+echo "$(stamp) start: ${launcher[*]} start-hyprland ${args[*]}"
 exec 1>&3 2>&4 3>&- 4>&-
-exec "${launcher[@]}" start-hyprland "${args[@]}"
+
+# Hyprland runs as a child rather than through exec so its log can be kept once
+# it exits. Signals from SDDM (logout, shutdown) are passed on to it.
+child=
+trap '[[ -n $child ]] && kill -TERM "$child" 2>/dev/null' TERM HUP INT
+"${launcher[@]}" start-hyprland "${args[@]}" &
+child=$!
+status=0
+while kill -0 "$child" 2>/dev/null; do
+	wait "$child"
+	status=$?
+done
+
+last=$(ls -td "$XDG_RUNTIME_DIR"/hypr/*/ 2>/dev/null | head -n 1)
+if [[ -n $last && -f $last/hyprland.log ]]; then
+	cp -f "$last/hyprland.log" "$state/hyprland.log"
+fi
+echo "$(stamp) session ended with status $status" >>"$state/session.log"
+exit "$status"

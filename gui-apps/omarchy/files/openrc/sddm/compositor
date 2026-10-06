@@ -1,0 +1,6 @@
+#!/bin/sh
+# Compositor for SDDM's Wayland greeter (CompositorCommand in 10-omarchy.conf):
+# Hyprland with Omarchy's greeter config. Its log for the last greeter start is
+# kept in /var/tmp/omarchy-sddm-greeter.log for troubleshooting.
+exec start-hyprland -- --config /usr/share/omarchy-openrc/sddm/hyprland.lua \
+	>/var/tmp/omarchy-sddm-greeter.log 2>&1

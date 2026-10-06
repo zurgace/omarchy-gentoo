@@ -103,6 +103,8 @@ src_install() {
 	doins default/sddm/hyprland.lua
 	insinto /usr/share/omarchy-openrc/sddm
 	doins "${FILESDIR}"/openrc/sddm/{10-omarchy.conf,hyprland.lua}
+	exeinto /usr/libexec/omarchy-openrc
+	newexe "${FILESDIR}"/openrc/sddm/compositor sddm-compositor
 
 	insinto /usr/share/icons/hicolor/256x256/apps
 	newins icon.png omarchy.png
@@ -112,6 +114,9 @@ src_install() {
 	# The /etc pieces that apply on Gentoo/OpenRC.
 	insinto /etc/profile.d
 	doins etc/profile.d/omarchy.sh
+	# /etc/profile.env resets PATH in login shells, which the Omarchy shell uses
+	# for every command it runs; put the OpenRC stand-ins back in Hyprland.
+	newins "${FILESDIR}"/openrc/profile-omarchy-openrc.sh omarchy-openrc.sh
 	insinto /etc/sysctl.d
 	doins etc/sysctl.d/90-omarchy-file-watchers.conf
 	# Lets theme switches recolor Brave/Chromium without a password prompt;
