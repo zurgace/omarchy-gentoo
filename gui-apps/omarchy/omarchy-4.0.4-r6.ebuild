@@ -22,6 +22,7 @@ RDEPEND="
 	app-misc/fastfetch
 	app-misc/gum-bin
 	app-misc/jq
+	app-portage/gentoo-update
 	app-portage/portage-utils
 	dev-lang/perl
 	dev-vcs/git
@@ -73,8 +74,9 @@ PATCHES=(
 src_prepare() {
 	default
 
-	# Gentoo versions of the scripts behind Update > Omarchy, the bar's update
-	# icon, Install/Remove > Package, Update > Time and Update > Trackpad.
+	# Gentoo versions of the scripts behind `omarchy update` and the bar's
+	# update icon (both hand over to gentoo-update), Install/Remove > Package,
+	# Update > Time and Update > Trackpad.
 	cp "${FILESDIR}"/openrc/replace/* bin/ || die
 
 	# GENTOO in place of OMARCHY on the login screen (tools/gen-gentoo-wordmark.py),

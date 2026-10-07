@@ -1,0 +1,4 @@
+#!/bin/sh
+# Run for each Omarchy session by omarchy-openrc-session-services (and kept
+# running by its respawn helper): gentoo-update's tray icon.
+exec gentoo-update tray

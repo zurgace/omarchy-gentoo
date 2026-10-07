@@ -1,0 +1,27 @@
+# gentoo-update: the tray icon and the update window run the updater's root
+# helper without a password prompt; the tray has no terminal to ask in. Each
+# verb is spelled out, and the helper takes no free-form arguments: depclean
+# and restart-services only accept the hash of a list the helper computed and
+# showed first, so they act on exactly what the update window listed. What
+# the grant covers is checking for updates, running, pausing, resuming or
+# discarding the update, and the post-update steps the window asks about.
+# dispatch-conf, which opens an editor as root, still goes through ordinary
+# sudo with a password.
+Cmnd_Alias GENTOO_UPDATE = \
+	/usr/libexec/gentoo-update/gentoo-update-root version, \
+	/usr/libexec/gentoo-update/gentoo-update-root check, \
+	/usr/libexec/gentoo-update/gentoo-update-root check --auto, \
+	/usr/libexec/gentoo-update/gentoo-update-root sync, \
+	/usr/libexec/gentoo-update/gentoo-update-root sync --force, \
+	/usr/libexec/gentoo-update/gentoo-update-root plan, \
+	/usr/libexec/gentoo-update/gentoo-update-root start world, \
+	/usr/libexec/gentoo-update/gentoo-update-root start preserved-rebuild, \
+	/usr/libexec/gentoo-update/gentoo-update-root pause, \
+	/usr/libexec/gentoo-update/gentoo-update-root resume, \
+	/usr/libexec/gentoo-update/gentoo-update-root discard, \
+	/usr/libexec/gentoo-update/gentoo-update-root news-read, \
+	/usr/libexec/gentoo-update/gentoo-update-root post-info, \
+	/usr/libexec/gentoo-update/gentoo-update-root depclean-list, \
+	/usr/libexec/gentoo-update/gentoo-update-root depclean [0-9a-f]*, \
+	/usr/libexec/gentoo-update/gentoo-update-root restart-services [0-9a-f]*
+%wheel ALL=(root) NOPASSWD: GENTOO_UPDATE

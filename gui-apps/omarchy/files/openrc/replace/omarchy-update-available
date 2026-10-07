@@ -1,17 +1,14 @@
 #!/bin/bash
 
-# omarchy:summary=Check whether a system update is due (Gentoo repositories not synced for a week)
+# omarchy:summary=Check whether a system update is waiting (gentoo-update's last check)
 #
 # omarchy-gentoo replacement. The bar shows its update icon when this exits 0,
-# and clicking the icon runs omarchy-update. Without syncing (which needs root)
-# there is no way to know what is new, so this nudges a weekly update instead.
+# and clicking it runs omarchy-update. gentoo-update's tray icon shows the same
+# and more, so while the tray runs the bar's icon stays hidden instead of
+# doubling it; without the tray it lights up when updates or a paused update
+# are waiting.
 
-stamp=/var/db/repos/gentoo/metadata/timestamp.chk
-[[ -r $stamp ]] || exit 1
-
-age_days=$((($(date +%s) - $(stat -c %Y "$stamp")) / 86400))
-if ((age_days >= 7)); then
-	echo "Gentoo repositories last synced $age_days days ago"
-	exit 0
+if pgrep -u "$UID" -f "gentoo-update tray" >/dev/null; then
+	exit 1
 fi
-exit 1
+exec gentoo-update status --quiet

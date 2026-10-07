@@ -1,0 +1,27 @@
+#!/sbin/openrc-run
+# Copyright 2026 Gentoo Authors
+# Distributed under the terms of the GNU General Public License v2
+
+description="Pauses a running gentoo-update at shutdown, so it carries on after boot"
+
+helper=/usr/libexec/gentoo-update/gentoo-update-root
+
+depend() {
+	# Stopped before the filesystems are unmounted, and before killprocs.
+	need localmount
+	after bootmisc
+	# A pause lets a merge in progress finish first, which can take a while.
+	keyword -timeout
+}
+
+start() {
+	ebegin "Checking for an interrupted system update"
+	"${helper}" boot
+	eend $?
+}
+
+stop() {
+	ebegin "Pausing any running system update"
+	"${helper}" shutdown
+	eend $?
+}

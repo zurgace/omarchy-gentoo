@@ -21,6 +21,12 @@ if [[ -d /sys/class/bluetooth ]] && command -v bt-agent >/dev/null; then
 	setsid -f "$respawn" bt-agent bt-agent -c NoInputNoOutput
 fi
 
+# Session programs other packages add, e.g. gentoo-update's tray icon; kept
+# running the same way.
+for hook in /usr/libexec/omarchy-openrc/session.d/*; do
+	[[ -f $hook && -x $hook ]] && setsid -f "$respawn" "${hook##*/}" "$hook"
+done
+
 # Turn the internal display back on if Omarchy left it disabled.
 if [[ -f $HOME/.local/state/omarchy/toggles/hypr/internal-monitor-disable.lua ]]; then
 	setsid -f omarchy-hw-recover-internal-monitor

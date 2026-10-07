@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Gentoo Update
+GenericName=System Update
+Comment=Sync, review and install updates; pause a compile and carry on later
+Exec=gentoo-update --open
+Icon=gentoo-update
+Terminal=false
+Categories=System;PackageManager;
+Keywords=update;upgrade;emerge;portage;gentoo;

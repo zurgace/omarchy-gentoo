@@ -8,6 +8,7 @@ Quickshell) on Gentoo with OpenRC and elogind, without systemd.
 | `gui-apps/omarchy` | Omarchy's release tree at `/usr/share/omarchy` and `/usr/bin/omarchy-*`, installed the way upstream's Arch packages do, plus the OpenRC compatibility layer in `files/openrc/` |
 | `app-misc/gum-bin` | charmbracelet/gum (upstream binary); Omarchy's TUI prompts need it |
 | `x11-misc/xdg-terminal-exec` | Default-terminal launcher behind Omarchy's `$TERMINAL` |
+| `app-portage/gentoo-update` | Updater in the style of CachyOS's cachy-update: tray icon, guided update in a terminal, and updates that can be paused and resumed, also across a shutdown |
 
 ## OpenRC compatibility layer
 
@@ -17,7 +18,9 @@ Quickshell) on Gentoo with OpenRC and elogind, without systemd.
   `uwsm-app`, `systemctl` (subset), `systemd-run`, `systemd-cat`,
   `systemd-inhibit`, `journalctl` (subset), and `powerprofilesctl` (TLP's `tlpctl`).
 - `omarchy-openrc-session-services` replaces Omarchy's systemd user units:
-  sleep lock, bt-agent, internal-monitor recovery.
+  sleep lock, bt-agent, internal-monitor recovery. It also starts whatever
+  other packages put in `/usr/libexec/omarchy-openrc/session.d/` (gentoo-update's
+  tray icon), restarting them if they exit.
 - The session bus and audio run as OpenRC user services:
   `dbus pipewire pipewire-pulse wireplumber`.
 - `files/omarchy-*-openrc-autostart.patch` is the only change to upstream files
@@ -33,6 +36,42 @@ Quickshell) on Gentoo with OpenRC and elogind, without systemd.
   `files/omarchy-*-sddm-style-lock.patch` makes the lock screen draw the same
   page with the theme's images. `tools/test-lock-view.sh` checks and renders the
   installed lock screen without locking the session.
+
+## gentoo-update
+
+`app-portage/gentoo-update` replaces Omarchy's updater (`omarchy-update`,
+Update > Omarchy, the bar's update icon).
+
+- **Tray icon** (`gentoo-update tray`, a StatusNotifierItem with the Gentoo
+  logo): up to date, N updates, checking, updating, paused, or needs attention,
+  with a notification when updates turn up. Left click opens the update window,
+  middle click checks now, right click has the menu (pending list, pause,
+  resume, discard, log). It checks hourly and syncs at most once a day.
+- **Update window** (`gentoo-update`, in foot): Arch-Update's `==>` steps: sync,
+  Gentoo news, the package list (binary or compile, with build times from this
+  machine's emerge.log, or a `?` guess from the source size), Proceed? [Y/n],
+  emerge, then config files (dispatch-conf), depclean (asks first),
+  @preserved-rebuild, services to restart, and a reboot notice for a new kernel.
+- **Root helper** (`/usr/libexec/gentoo-update/gentoo-update-root`): the only
+  part that runs as root, through the sudo rule's fixed verbs. It runs the
+  update as a background job in its own cgroup (`/sys/fs/cgroup/gentoo-update`)
+  and keeps state in `/var/lib/gentoo-update`, logs in `/var/log/gentoo-update`.
+- **Pause and resume**: pausing (Ctrl+C in the window, the tray menu, or
+  shutting down, via the `gentoo-update` OpenRC service) lets a merge in
+  progress finish, then interrupts emerge like Ctrl+C. The package being
+  compiled keeps its build directory. Resuming finishes that package with
+  `ebuild <ebuild> merge`, which reloads its saved environment and lets make or
+  ninja carry on from the objects already built, then reruns the
+  `emerge -uDN @world`. emerge can't resume it itself: its setup phase
+  overwrites the saved environment. A saved build is started over instead if
+  packages were merged or unmerged in the meantime, its USE flags or ebuild
+  changed, or a newer version replaced it. After a power loss, the service's
+  boot hook marks the job paused, and resuming repairs half-done merges first.
+- A snapper snapshot of / is taken before each @world update, as before.
+
+`tools/gen-gentoo-update-icons.py` draws the tray icons from the Nerd Font's
+Gentoo glyph; `tools/test-gentoo-update-tray.sh` renders the running tray item
+offscreen through Quickshell's tray client.
 
 ## Workflow
 
