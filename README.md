@@ -20,7 +20,19 @@ Quickshell) on Gentoo with OpenRC and elogind, without systemd.
   sleep lock, bt-agent, internal-monitor recovery.
 - The session bus and audio run as OpenRC user services:
   `dbus pipewire pipewire-pulse wireplumber`.
-- `files/omarchy-*-openrc-autostart.patch` is the only change to upstream files.
+- `files/omarchy-*-openrc-autostart.patch` is the only change to upstream files
+  that the compatibility layer needs.
+
+## Gentoo changes to upstream files
+
+- `files/omarchy-*-gentoo-menu.patch` (from `tools/gen-menu-patch.py`) hides
+  Arch-only menu rows; `files/openrc/replace/` swaps in Gentoo versions of the
+  update and package scripts.
+- Login and lock screens: the SDDM theme shows GENTOO in Omarchy's lettering
+  (`files/gentoo-wordmark.png`, from `tools/gen-gentoo-wordmark.py`), and
+  `files/omarchy-*-sddm-style-lock.patch` makes the lock screen draw the same
+  page with the theme's images. `tools/test-lock-view.sh` checks and renders the
+  installed lock screen without locking the session.
 
 ## Workflow
 
