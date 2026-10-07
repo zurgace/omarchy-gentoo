@@ -34,7 +34,7 @@ import time
 import tty
 from pathlib import Path
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 
 STATE_DIR = Path(os.environ.get("GENTOO_UPDATE_STATE_DIR") or "/var/lib/gentoo-update")
 RUN_DIR = Path(os.environ.get("GENTOO_UPDATE_RUN_DIR") or "/run/gentoo-update")
@@ -521,11 +521,23 @@ def plan_step():
     return pend
 
 
+def show_run_log():
+    """This run's part of the job log: why it stopped before it got going."""
+    log = ((read_json(STATE) or {}).get("job") or {}).get("log")
+    with contextlib.suppress(OSError, TypeError):
+        data = Path(log).read_bytes()
+        start = data.rfind(b"\x1b[1;35m==>")
+        text = OSC.sub(b"", data[max(start, 0):]).decode("utf-8", "replace").rstrip()
+        print("\n".join(text.splitlines()[-20:]) + RESET, flush=True)
+
+
 def run_job(kind):
+    """Start an update and follow it. Returns watch()'s outcome, or "notstarted"."""
     p = helper("start", kind, capture=True)
     if p.returncode != 0:
         error_msg((p.stdout or p.stderr).strip() or "The update did not start.")
-        return "failed"
+        show_run_log()
+        return "notstarted"
     return watch()
 
 
@@ -594,7 +606,8 @@ def post_update_steps(updated):
     if info.get("preserved_libs"):
         main_msg("Rebuilding packages that use replaced libraries (@preserved-rebuild)...")
         outcome = run_job("preserved-rebuild")
-        report_job(outcome)
+        if outcome != "notstarted":
+            report_job(outcome)
         if outcome == "paused":
             return
         info = post_info() or info
@@ -671,6 +684,7 @@ def flow(args):
             p = helper("resume", capture=True)
             if p.returncode != 0:
                 error_msg((p.stdout or p.stderr).strip())
+                show_run_log()
                 return 1
             main_msg("Resuming the update")
             outcome = watch()
@@ -684,10 +698,10 @@ def flow(args):
                 info_msg("Discarded the paused update")
             return 0
 
-    main_msg("Synchronizing package repositories...")
-    sync_args = ["sync", "--force"] if args.sync else ["sync"]
-    if not args.no_sync and helper(*sync_args).returncode != 0:
-        warn_msg("Syncing failed; looking for updates in the repositories as they are.")
+    if not args.no_sync:
+        main_msg("Synchronizing package repositories...")
+        if helper(*(["sync", "--force"] if args.sync else ["sync"])).returncode != 0:
+            warn_msg("Syncing failed; looking for updates in the repositories as they are.")
 
     news_step()
 
@@ -706,6 +720,8 @@ def flow(args):
 
     main_msg("Updating packages...")
     outcome = run_job("world")
+    if outcome == "notstarted":
+        return 1
     report_job(outcome)
     if outcome == "paused":
         return 0
@@ -743,30 +759,31 @@ def hyprland_window():
 
 
 def open_window(extra=()):
+    """Open the update window, or focus it if it is open. Returns the
+    terminal's Popen when it started one."""
     addr = hyprland_window()
     if addr:
         r = subprocess.run(["hyprctl", "dispatch", f'hl.dsp.focus({{ window = "address:{addr}" }})'],
                            capture_output=True, text=True)
         if r.returncode != 0 or "error" in (r.stdout + r.stderr).lower():
             subprocess.run(["hyprctl", "dispatch", "focuswindow", f"address:{addr}"], capture_output=True)
-        return 0
+        return None
     me = shutil.which("gentoo-update") or os.path.realpath(sys.argv[0])
     inner = [me, "--window", *extra]
     if shutil.which("foot"):
         cmd = ["foot", f"--app-id={WINDOW_APP_ID}", f"--title={WINDOW_TITLE}", *inner]
     else:
         cmd = ["xdg-terminal-exec", f"--app-id={WINDOW_APP_ID}", f"--title={WINDOW_TITLE}", "-e", *inner]
-    subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                     start_new_session=True)
-    return 0
+    return subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, start_new_session=True)
 
 
 def open_log_window(path):
     cmd = ["foot", f"--app-id={WINDOW_APP_ID}", f"--title={WINDOW_TITLE} log", "less", "-R", "+G", path]
     if not shutil.which("foot"):
         cmd = ["xdg-terminal-exec", f"--app-id={WINDOW_APP_ID}", "-e", "less", "-R", "+G", path]
-    subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                     start_new_session=True)
+    return subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, start_new_session=True)
 
 
 def last_log():
@@ -967,6 +984,7 @@ class Tray:
         self.check_proc = None
         self.next_check = time.time() + FIRST_CHECK_DELAY
         self.fast_until = 0
+        self.children = []  # terminals the tray opened, reaped in tick()
         self.last_poll = 0
 
     # -- D-Bus plumbing
@@ -1090,6 +1108,7 @@ class Tray:
     # -- state
 
     def tick(self):
+        self.children = [p for p in self.children if p.poll() is None]
         t = time.time()
         busy = self.view.get("state") in ("updating", "pausing", "checking")
         if busy or t < self.fast_until or t - self.last_poll >= 15:
@@ -1222,7 +1241,7 @@ class Tray:
             items.append(MenuItem(f"Pending updates ({len(pending)})", children=subs))
         if last_log():
             items.append(MenuItem(separator=True))
-            items.append(MenuItem("View update log", lambda: open_log_window(last_log())))
+            items.append(MenuItem("View update log", lambda: self.launched(open_log_window(last_log()))))
         self.root = MenuItem(children=items)
         self.items = {0: self.root}
         counter = [0]
@@ -1325,8 +1344,12 @@ class Tray:
 
     # -- actions
 
+    def launched(self, proc):
+        if proc:
+            self.children.append(proc)
+
     def open_window(self, extra=None):
-        open_window(extra or [])
+        self.launched(open_window(extra or []))
         self.fast_until = time.time() + 30
         return False
 
@@ -1427,7 +1450,8 @@ def main(argv):
     args = ap.parse_args(argv)
 
     if args.open:
-        return open_window(["--discard"] if args.discard else [])
+        open_window(["--discard"] if args.discard else [])
+        return 0
     commands = {
         "tray": cmd_tray, "check": cmd_simple("check"), "pause": cmd_simple("pause"),
         "resume": cmd_simple("resume"), "discard": cmd_simple("discard"), "status": cmd_status, "log": cmd_log,

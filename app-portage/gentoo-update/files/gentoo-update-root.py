@@ -43,7 +43,7 @@ import time
 import traceback
 from pathlib import Path
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 
 
 def _path(var, default):
@@ -1088,20 +1088,49 @@ def prune_logs():
             old.unlink()
 
 
+def runner_env():
+    """The runner is a system job, not part of the sudo call that started it:
+    no SUDO_* variables (cmd_run refuses to run under sudo), and the paths this
+    process uses, which _path() may have taken from the defaults under sudo."""
+    env = {k: v for k, v in child_env().items() if not k.startswith("SUDO_")}
+    env.update({
+        "GENTOO_UPDATE_STATE_DIR": str(STATE_DIR), "GENTOO_UPDATE_RUN_DIR": str(RUN_DIR),
+        "GENTOO_UPDATE_LOG_DIR": str(LOG_DIR), "GENTOO_UPDATE_CGROUP": str(CGROUP),
+    })
+    return env
+
+
 def spawn_runner():
-    """Start the detached job runner and wait until it is up."""
-    st = load_state()
-    log = st["job"]["log"]
+    """Start the detached job runner and wait until it is up. False if it
+    exited or hung first; it writes why to the job's log."""
+    log = load_state()["job"]["log"]
     with open(log, "ab") as out:
-        subprocess.Popen(
+        p = subprocess.Popen(
             [sys.executable, "-I", os.path.realpath(__file__), "_run"], stdin=subprocess.DEVNULL,
-            stdout=out, stderr=out, start_new_session=True, close_fds=True, cwd="/", env=child_env(),
+            stdout=out, stderr=out, start_new_session=True, close_fds=True, cwd="/", env=runner_env(),
         )
-    for _ in range(100):
+    deadline = now() + 60
+    while now() < deadline:
         if runner_pid():
             return True
+        if p.poll() is not None:
+            return p.returncode == 0  # 0: it already finished the job
         time.sleep(0.1)
+    p.kill()
+    p.wait()
     return False
+
+
+def runner_failed(log):
+    """The runner didn't get going: leave the job paused, to resume or discard."""
+    st = load_state()
+    if st["status"] == "running" and st.get("job") and not runner_pid():
+        st["status"] = "paused"
+        st["job"]["pause_reason"] = "error"
+        st["job"]["paused_at"] = now()
+        save_state(st)
+    print(f"The update did not start; see {log}")
+    return 1
 
 
 def snapshot_root(job_id, log):
@@ -1236,11 +1265,7 @@ def cmd_start(args):
     if args.kind == "world":
         snapshot_root(stamp, st["job"]["log"])
     if not spawn_runner():
-        st["status"] = "paused"
-        st["job"]["pause_reason"] = "error"
-        save_state(st)
-        print(f"The update did not start; see {st['job']['log']}")
-        return 1
+        return runner_failed(st["job"]["log"])
     print(f"Update started (log: {st['job']['log']})")
     return 0
 
@@ -1262,11 +1287,7 @@ def cmd_resume(_args):
     save_state(st)
     log_header(job["log"], "Resuming the update")
     if not spawn_runner():
-        st["status"] = "paused"
-        job["pause_reason"] = "error"
-        save_state(st)
-        print(f"The update did not start; see {job['log']}")
-        return 1
+        return runner_failed(job["log"])
     print("Update resumed.")
     return 0
 
