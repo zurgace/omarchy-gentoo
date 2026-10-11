@@ -69,6 +69,9 @@ PATCHES=(
 	"${FILESDIR}"/${PN}-4.0.4-gentoo-menu.patch
 	# The lock screen draws the login screen's page instead of its own.
 	"${FILESDIR}"/${PN}-4.0.4-sddm-style-lock.patch
+	# Two batteries (BAT0, BAT1): a power widget each (omarchy.power and
+	# omarchy.power-2), and both together in the battery notification.
+	"${FILESDIR}"/${PN}-4.0.4-dual-battery.patch
 )
 
 src_prepare() {

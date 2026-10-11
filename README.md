@@ -36,6 +36,16 @@ Quickshell) on Gentoo with OpenRC and elogind, without systemd.
   `files/omarchy-*-sddm-style-lock.patch` makes the lock screen draw the same
   page with the theme's images. `tools/test-lock-view.sh` checks and renders the
   installed lock screen without locking the session.
+- `files/omarchy-*-dual-battery.patch`, for the T480's two batteries: each gets
+  its own bar widget, with its own icon, open mark and popup: `omarchy.power`
+  for the internal one (BAT0) and a new `omarchy.power-2` for the removable one
+  (BAT1), which hides when there is no second battery. `omarchy-battery-status
+  --shell BATn` reports one battery for its popup; without a name, two
+  batteries are reported together (the Super+Ctrl+Alt+B notification), not
+  only the first. A `shell.json` of your own needs `{ "id": "omarchy.power-2" }`
+  after `omarchy.power`; the default one has it. The patch updates upstream's
+  tests to match; `tools/test-power-icons.sh` renders the widgets and their
+  popups offscreen against the live batteries.
 
 ## gentoo-update
 
