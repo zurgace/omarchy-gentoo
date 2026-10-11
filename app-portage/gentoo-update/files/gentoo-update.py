@@ -8,7 +8,10 @@ A tray icon in the style of CachyOS's cachy-update (Arch-Update), and a guided
 update in a terminal: sync, Gentoo news, the package list (binary or compile,
 with rough build times), emerge, then the post-update chores. The update runs
 in the background and can be paused, also by shutting down, and resumed later
-with the compile carrying on where it stopped.
+with the compile carrying on where it stopped. The update window asks for your
+password (sudo) once; the gentoo-update service checks for updates in the
+background, and the tray icon's "check now" and "pause" go through it, so
+those need none.
 
     gentoo-update              run the guided update in this terminal
     gentoo-update --open       open (or focus) the update window
@@ -30,11 +33,12 @@ import signal
 import subprocess
 import sys
 import termios
+import threading
 import time
 import tty
 from pathlib import Path
 
-VERSION = "1.0.1"
+VERSION = "1.1.0"
 
 STATE_DIR = Path(os.environ.get("GENTOO_UPDATE_STATE_DIR") or "/var/lib/gentoo-update")
 RUN_DIR = Path(os.environ.get("GENTOO_UPDATE_RUN_DIR") or "/run/gentoo-update")
@@ -42,7 +46,9 @@ LOG_DIR = Path(os.environ.get("GENTOO_UPDATE_LOG_DIR") or "/var/log/gentoo-updat
 STATE = STATE_DIR / "state.json"
 PENDING = STATE_DIR / "pending.json"
 PROGRESS = RUN_DIR / "progress.json"
+JOB_PID = RUN_DIR / "job.pid"
 CHECK_PID = RUN_DIR / "check.pid"
+REQUESTS = RUN_DIR / "requests"  # the service's FIFO, for "check" and "pause"
 HELPER = os.environ.get("GENTOO_UPDATE_HELPER") or "/usr/libexec/gentoo-update/gentoo-update-root"
 ICON_DIR = os.environ.get("GENTOO_UPDATE_ICON_DIR") or "/usr/share/gentoo-update/icons"
 APP_ICON = os.environ.get("GENTOO_UPDATE_APP_ICON") or "/usr/share/icons/hicolor/scalable/apps/gentoo-update.svg"
@@ -50,8 +56,7 @@ USER_STATE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "
 WINDOW_TITLE = "Gentoo Update"
 WINDOW_APP_ID = "org.omarchy.terminal"  # Omarchy floats and centres these
 TRAY_ID = "gentoo-update"
-CHECK_INTERVAL = 3600
-FIRST_CHECK_DELAY = 60
+SUDO_RENEW = 60  # sudo trusts a terminal for 5 minutes after the password
 
 BOLD, RESET = "\x1b[1m", "\x1b[0m"
 BLUE, GREEN, YELLOW, RED, PURPLE = "\x1b[1;34m", "\x1b[1;32m", "\x1b[1;33m", "\x1b[1;31m", "\x1b[1;35m"
@@ -114,12 +119,29 @@ def plural(n, word, words=None):
     return f"{n} {word if n == 1 else (words or word + 's')}"
 
 
+def runner_pid():
+    """The update runner, from its pid file."""
+    with contextlib.suppress(OSError, ValueError, IndexError):
+        pid = int(JOB_PID.read_text().split()[0])
+        if b"_run" in Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0"):
+            return pid
+    return None
+
+
 def snapshot():
     """What the updater is doing, from the files the root helper keeps."""
     st = read_json(STATE) or {}
     prog = read_json(PROGRESS)
     pend = read_json(PENDING)
     running = bool(prog) and pid_alive(prog.get("pid"))
+    if not running and st.get("status") == "running":
+        # A runner that just started writes its first progress report a few
+        # seconds after its pid file; until then it isn't paused.
+        pid = runner_pid()
+        if pid:
+            job = st.get("job") or {}
+            prog, running = {"pid": pid, "status": "running", "log": job.get("log"), "tasks": [],
+                             "done": len(job.get("done_cpvs", [])), "total": job.get("planned", 0)}, True
     checking = False
     with contextlib.suppress(OSError, ValueError, IndexError):
         checking = pid_alive(int(CHECK_PID.read_text().split()[0]))
@@ -173,22 +195,76 @@ def kernel_reboot_needed():
 
 
 def helper_cmd(args):
-    """The root helper through sudo (its rule needs no password)."""
+    """The root helper through sudo; authenticate() has asked for the password."""
     if os.environ.get("GENTOO_UPDATE_HELPER"):
         return [HELPER, *args]
-    return ["sudo", "-n", HELPER, *args]
+    return ["sudo", HELPER, *args]
 
 
-def sudo_ready():
-    """Make sure the helper can run: the sudoers rule, or a cached password."""
+_sudo = {"renewing": None, "asked": False}
+
+
+def sudo_trusts_us():
+    """Whether sudo would run something without asking; renews its trust if so."""
+    return subprocess.run(["sudo", "-n", "-v"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL).returncode == 0
+
+
+def authenticate(why):
+    """Have sudo ask for the password, unless it trusts this terminal already.
+    sudo trusts a terminal for a few minutes after the password; a thread
+    renews that while this program runs, so a compile of some hours doesn't
+    mean typing it again for the steps after it."""
     if os.environ.get("GENTOO_UPDATE_HELPER"):
         return True
-    probe = subprocess.run(["sudo", "-n", HELPER, "version"], stdout=subprocess.DEVNULL,
-                           stderr=subprocess.DEVNULL)
-    if probe.returncode == 0:
+    if not sudo_trusts_us():
+        main_msg(f"Your password is needed {why}")
+        while subprocess.call(["sudo", "-v"]) != 0:
+            if not ask("Try again?", default=True):
+                return False
+        _sudo["asked"] = True
+    if _sudo["renewing"] is None:
+        _sudo["renewing"] = threading.Event()
+        threading.Thread(target=renew_sudo, args=(_sudo["renewing"],), daemon=True).start()
+    return True
+
+
+def renew_sudo(stop):
+    while not stop.wait(SUDO_RENEW):
+        sudo_trusts_us()
+
+
+def forget_password(drop):
+    """Stop renewing sudo's trust; with drop, end it now if we asked for it."""
+    if _sudo["renewing"] is not None:
+        _sudo["renewing"].set()
+    if drop and _sudo["asked"]:
+        subprocess.run(["sudo", "-k"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL)
+
+
+def send_request(word):
+    """Ask the gentoo-update service to "check" now or to "pause" the update,
+    which need no password. False if the service isn't there to ask."""
+    try:
+        fd = os.open(REQUESTS, os.O_WRONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+    except OSError:
+        return False
+    try:
+        os.write(fd, f"{word}\n".encode())
         return True
-    warn_msg("The gentoo-update sudo rule isn't active here; sudo will ask for your password.")
-    return subprocess.call(["sudo", "-v"]) == 0
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+
+
+def service_running():
+    try:
+        os.close(os.open(REQUESTS, os.O_WRONLY | os.O_NONBLOCK | os.O_CLOEXEC))
+        return True
+    except OSError:
+        return False
 
 
 def helper(*args, capture=False, check=False):
@@ -338,6 +414,12 @@ def watch(follow_note=True):
     flags = {"int": False, "winch": False}
     prompt = False
     pause_sent = False
+
+    def pause():
+        if not send_request("pause"):
+            bar.draw(" Pausing needs your password: the gentoo-update service isn't running ")
+            helper("pause", capture=True)
+
     old_int = signal.signal(signal.SIGINT, lambda *_: flags.__setitem__("int", True))
     old_winch = signal.signal(signal.SIGWINCH, lambda *_: flags.__setitem__("winch", True))
     try:
@@ -381,7 +463,7 @@ def watch(follow_note=True):
                         prompt = False
                         if not pause_sent:
                             pause_sent = True
-                            helper("pause", capture=True)
+                            pause()
                     else:
                         prompt = True
                         bar.draw(" Pause the update? It keeps its progress and resumes later, even after a reboot. [Y/n] ")
@@ -393,7 +475,7 @@ def watch(follow_note=True):
                             prompt = False
                             if key[:1] in (b"y", b"Y", b"\r", b"\n"):
                                 pause_sent = True
-                                helper("pause", capture=True)
+                                pause()
                             last_draw = 0
                 else:
                     time.sleep(0.5)
@@ -569,6 +651,9 @@ def post_info():
 
 
 def post_update_steps(updated):
+    if not authenticate("for the post-update steps"):
+        warn_msg("Skipped the post-update steps: they need root.")
+        return
     info = post_info()
     if info is None:
         return
@@ -652,8 +737,10 @@ def paused_step(discard_first=False):
         print(f"  {sb['cpv']}: {sb.get('phase', 'compile')} saved{spent}"
               + (f" ({fmt_bytes(sb['size'])} on disk)" if sb.get("size") else ""))
     if not discard_first and ask("Resume it now?", default=True):
-        return "resumed"
+        return "resumed" if authenticate("to resume the update") else "kept"
     if ask("Discard it? Its saved compile progress is deleted.", default=False):
+        if not authenticate("to discard it"):
+            return "kept"
         p = helper("discard", capture=True)
         if p.returncode != 0:
             error_msg((p.stdout or p.stderr).strip())
@@ -664,9 +751,6 @@ def paused_step(discard_first=False):
 
 def flow(args):
     header()
-    if not sudo_ready():
-        error_msg("Updating needs root.")
-        return 1
     st, prog, _pend, _checking = snapshot()
 
     if prog or st.get("status") == "running" and prog is None and runner_maybe_starting():
@@ -698,6 +782,8 @@ def flow(args):
                 info_msg("Discarded the paused update")
             return 0
 
+    if not authenticate("to update the system"):
+        return 1
     if not args.no_sync:
         main_msg("Synchronizing package repositories...")
         if helper(*(["sync", "--force"] if args.sync else ["sync"])).returncode != 0:
@@ -821,9 +907,48 @@ def cmd_status(args):
     return 0
 
 
-def cmd_simple(verb):
+def wait_for_check(before):
+    """Until the check the service was asked for has been and gone."""
+    start = time.time()
+    seen = False
+    while True:
+        checking = snapshot()[3]
+        seen = seen or checking
+        checked = (read_json(PENDING) or {}).get("checked", 0)
+        if not checking and (seen or checked != before or time.time() - start > 10):
+            return
+        time.sleep(0.5)
+
+
+def cmd_check(_args):
+    before = (read_json(PENDING) or {}).get("checked", 0)
+    if send_request("check"):
+        print("Checking for updates...", flush=True)
+        wait_for_check(before)
+        rc = 0
+    else:
+        if not authenticate("to check for updates (the gentoo-update service isn't running)"):
+            return 1
+        rc = helper("check").returncode
+    cmd_status(argparse.Namespace(quiet=False, json=False))
+    return rc
+
+
+def cmd_pause(_args):
+    if not snapshot()[1]:
+        print("No update is running.")
+        return 1
+    if send_request("pause"):
+        print("Pausing the update (a merge in progress finishes first).")
+        return 0
+    if not authenticate("to pause the update (the gentoo-update service isn't running)"):
+        return 1
+    return helper("pause").returncode
+
+
+def cmd_root(verb, why):
     def run(_args):
-        if not sudo_ready():
+        if not authenticate(why):
             return 1
         return helper(verb).returncode
     return run
@@ -979,10 +1104,9 @@ class Tray:
         self.root = MenuItem()
         self.notifications = {}
         self.notifier_up = False
-        self.sudo_warned = False
+        self.service_warned = False
         self.notify_queue = []
-        self.check_proc = None
-        self.next_check = time.time() + FIRST_CHECK_DELAY
+        self.check_asked = 0
         self.fast_until = 0
         self.children = []  # terminals the tray opened, reaped in tick()
         self.last_poll = 0
@@ -1018,6 +1142,8 @@ class Tray:
         self.refresh(initial=True)
         GLib.timeout_add(1000, self.tick)
         GLib.idle_add(self.first_run_setup)
+        # The service starts at boot; give it a minute before saying it didn't.
+        GLib.timeout_add_seconds(60, self.check_service)
         GLib.MainLoop().run()
         return 0
 
@@ -1113,14 +1239,13 @@ class Tray:
         busy = self.view.get("state") in ("updating", "pausing", "checking")
         if busy or t < self.fast_until or t - self.last_poll >= 15:
             self.refresh()
-        if self.check_proc is None and t >= self.next_check and self.view.get("state") not in ("updating", "pausing", "paused"):
-            self.check(auto=True)
         return True
 
     def refresh(self, initial=False):
         self.last_poll = time.time()
         st, prog, pend, checking = snapshot()
-        checking = checking or self.check_proc is not None
+        # Until the service has picked up a "check" (or decided against it).
+        checking = checking or time.time() - self.check_asked < 5
         job = st.get("job") or {}
         last = st.get("last") or {}
         pending = pend.get("packages") or [] if pend and pend.get("ok") else []
@@ -1141,8 +1266,6 @@ class Tray:
             state = "uptodate"
         else:
             state = "unknown"
-        if stale and state in ("uptodate", "unknown") and self.check_proc is None:
-            self.next_check = min(self.next_check, time.time() + 5)
         view = {"state": state, "st": st, "prog": prog, "pend": pend, "pending": pending}
         self.apply(view, initial)
 
@@ -1353,48 +1476,37 @@ class Tray:
         self.fast_until = time.time() + 30
         return False
 
-    def run_helper(self, args, on_done=None):
-        Gio = self.Gio
-        try:
-            proc = Gio.Subprocess.new(helper_cmd(args), Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_MERGE)
-        except Exception as e:
-            self.notify("gentoo-update", f"Could not run the root helper: {e}")
-            return None
+    # The service (root) does the checking, hourly, and takes "check" and
+    # "pause" from us; we only read the files it keeps.
 
-        def finished(p, res):
-            ok, out, _ = False, "", None
-            with contextlib.suppress(Exception):
-                _, out, _ = p.communicate_utf8_finish(res)
-            ok = p.get_successful()
-            if not ok and "password" in (out or "") and not self.sudo_warned:
-                self.sudo_warned = True
-                self.notify("gentoo-update can't run its root helper",
-                            "Its sudo rule (/etc/sudoers.d/gentoo-update) isn't active. "
-                            "Updates still work from a terminal: gentoo-update")
-            if on_done:
-                on_done(ok, out)
+    def service_down(self):
+        if not self.service_warned:
+            self.service_warned = True
+            self.notify("Gentoo Update can't check for updates",
+                        "The gentoo-update service isn't running. To start it: "
+                        "sudo rc-service gentoo-update start")
 
-        proc.communicate_utf8_async(None, None, finished)
-        return proc
-
-    def check(self, auto):
-        def done(_ok, _out):
-            self.check_proc = None
-            self.next_check = time.time() + CHECK_INTERVAL
-            self.refresh()
-
-        self.next_check = time.time() + CHECK_INTERVAL
-        self.check_proc = self.run_helper(["check", "--auto"] if auto else ["check"], done)
-        self.refresh()
+    def check_service(self):
+        if not service_running():
+            self.service_down()
+        return False
 
     def check_now(self):
-        if self.check_proc is None:
-            self.check(auto=False)
+        if send_request("check"):
+            self.check_asked = time.time()
+            self.fast_until = time.time() + 60
+            self.refresh()
+        else:
+            self.service_down()
         return False
 
     def pause(self):
-        self.run_helper(["pause"])
-        self.fast_until = time.time() + 60
+        if send_request("pause"):
+            self.fast_until = time.time() + 60
+        else:
+            # Ctrl+C in the window pauses it, through sudo.
+            self.service_down()
+            self.open_window()
         return False
 
     # -- first run: make the icon visible in Omarchy's bar
@@ -1453,8 +1565,10 @@ def main(argv):
         open_window(["--discard"] if args.discard else [])
         return 0
     commands = {
-        "tray": cmd_tray, "check": cmd_simple("check"), "pause": cmd_simple("pause"),
-        "resume": cmd_simple("resume"), "discard": cmd_simple("discard"), "status": cmd_status, "log": cmd_log,
+        "tray": cmd_tray, "check": cmd_check, "pause": cmd_pause,
+        "resume": cmd_root("resume", "to resume the update"),
+        "discard": cmd_root("discard", "to discard the paused update"),
+        "status": cmd_status, "log": cmd_log,
     }
     if args.cmd:
         return commands[args.cmd](args)
@@ -1463,6 +1577,10 @@ def main(argv):
     except KeyboardInterrupt:
         print(f"\n{YELLOW}==>{RESET}{BOLD} Stopped{RESET}")
         rc = 130
+    finally:
+        # The window's terminal goes away with it; until then, sudo
+        # shouldn't trust it any longer than the update needed.
+        forget_password(drop=args.window)
     if args.window:
         with contextlib.suppress(EOFError, KeyboardInterrupt):
             input(f"\n{GREEN}==>{RESET}{BOLD} Press \"enter\" to quit{RESET} ")

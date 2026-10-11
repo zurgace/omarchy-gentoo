@@ -46,16 +46,27 @@ Update > Omarchy, the bar's update icon).
   logo): up to date, N updates, checking, updating, paused, or needs attention,
   with a notification when updates turn up. Left click opens the update window,
   middle click checks now, right click has the menu (pending list, pause,
-  resume, discard, log). It checks hourly and syncs at most once a day.
+  resume, discard, log). It runs nothing as root itself: the `gentoo-update`
+  OpenRC service checks hourly (syncing at most once a day), and does its
+  "check now" and "pause".
 - **Update window** (`gentoo-update`, in foot): Arch-Update's `==>` steps: sync,
   Gentoo news, the package list (binary or compile, with build times from this
   machine's emerge.log, or a `?` guess from the source size), Proceed? [Y/n],
   emerge, then config files (dispatch-conf), depclean (asks first),
   @preserved-rebuild, services to restart, and a reboot notice for a new kernel.
+  It asks for your password (sudo) when it first needs root, and keeps sudo's
+  trust in that window fresh until it closes, so a long compile doesn't mean
+  typing it again for the steps after it. Watching a running update and
+  pausing it need no password.
 - **Root helper** (`/usr/libexec/gentoo-update/gentoo-update-root`): the only
-  part that runs as root, through the sudo rule's fixed verbs. It runs the
-  update as a background job in its own cgroup (`/sys/fs/cgroup/gentoo-update`)
-  and keeps state in `/var/lib/gentoo-update`, logs in `/var/log/gentoo-update`.
+  part that runs as root. The update window runs it through sudo, with your
+  password; there is no passwordless sudo rule. The `gentoo-update` OpenRC
+  service runs it as a daemon (under supervise-daemon) that checks for updates
+  and takes the tray's two requests, "check" and "pause", from a FIFO
+  (`/run/gentoo-update/requests`, root:wheel 0620); nothing else written there
+  is acted on. It runs the update as a background job in its own cgroup
+  (`/sys/fs/cgroup/gentoo-update`) and keeps state in `/var/lib/gentoo-update`,
+  logs in `/var/log/gentoo-update`.
 - **Pause and resume**: pausing (Ctrl+C in the window, the tray menu, or
   shutting down, via the `gentoo-update` OpenRC service) lets a merge in
   progress finish, then interrupts emerge like Ctrl+C. The package being

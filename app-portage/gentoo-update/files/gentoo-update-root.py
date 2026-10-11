@@ -9,10 +9,12 @@ can be paused and resumed (also across a shutdown), and answers the
 post-update questions: configuration files, depclean, services that need a
 restart, a newly installed kernel.
 
-The tray icon and the update window call it through sudo, with the verbs
-listed in /etc/sudoers.d/gentoo-update; the OpenRC service calls `boot` and
-`shutdown`. The helper is the security boundary for those sudo rules: verbs
-take no free-form arguments.
+The update window runs it through sudo, which asks for the user's password.
+The OpenRC service runs `daemon`, `boot` and `shutdown`. The daemon checks for
+updates in the background and takes two requests from the tray icon, "check"
+(now) and "pause"; those are all anyone gets done as root without a password.
+They come through a FIFO that only the wheel group can write to, and nothing
+else written there is acted on.
 
 Resuming a compile. Pausing interrupts emerge the way Ctrl+C does, after any
 merge in progress has finished. That leaves the package's build directory
@@ -30,10 +32,12 @@ import argparse
 import contextlib
 import ctypes
 import fcntl
+import grp
 import hashlib
 import json
 import os
 import re
+import select
 import shutil
 import signal
 import socket
@@ -43,7 +47,7 @@ import time
 import traceback
 from pathlib import Path
 
-VERSION = "1.0.1"
+VERSION = "1.1.0"
 
 
 def _path(var, default):
@@ -65,6 +69,8 @@ LAST_SYNC = STATE_DIR / "last-sync"
 PROGRESS = RUN_DIR / "progress.json"
 JOB_PID = RUN_DIR / "job.pid"
 CHECK_PID = RUN_DIR / "check.pid"
+DAEMON_PID = RUN_DIR / "daemon.pid"
+REQUESTS = RUN_DIR / "requests"  # FIFO: the tray icon's "check" and "pause"
 LOCK = RUN_DIR / "lock"
 DEPCLEAN = RUN_DIR / "depclean.json"
 
@@ -72,6 +78,11 @@ UPDATE_ARGS = ["--update", "--deep", "--newuse", "@world"]
 AUTO_SYNC_AGE = 24 * 3600  # background checks: at most one sync a day (rsync mirror etiquette)
 MANUAL_SYNC_AGE = 3600  # the update window syncs unless the last sync is this recent
 RECHECK_AGE = 12 * 3600  # background checks recompute the update list at least this often
+CHECK_INTERVAL = 3600  # the service's background check
+FIRST_CHECK_DELAY = 300  # after boot: give the network a few minutes
+STALE_DELAY = 60  # after an update: let the window's post-update steps go first
+DAEMON_POLL = 60
+REQUEST_GROUP = "wheel"  # who may ask the service to check now or to pause
 MERGE_WAIT = {"user": 1800, "shutdown": 300}  # how long a pause waits for a merge to finish
 KEEP_LOGS = 10
 GUESS_SECONDS_PER_MB = 20  # build-time guess for packages never compiled on this machine
@@ -1089,9 +1100,10 @@ def prune_logs():
 
 
 def runner_env():
-    """The runner is a system job, not part of the sudo call that started it:
-    no SUDO_* variables (cmd_run refuses to run under sudo), and the paths this
-    process uses, which _path() may have taken from the defaults under sudo."""
+    """The runner and the service's checks are system jobs, not part of the
+    sudo call or service that started them: no SUDO_* variables (cmd_run
+    refuses to run under sudo), and the paths this process uses, which _path()
+    may have taken from the defaults under sudo."""
     env = {k: v for k, v in child_env().items() if not k.startswith("SUDO_")}
     env.update({
         "GENTOO_UPDATE_STATE_DIR": str(STATE_DIR), "GENTOO_UPDATE_RUN_DIR": str(RUN_DIR),
@@ -1159,7 +1171,7 @@ def log_header(path, text):
 # --- verbs -----------------------------------------------------------------
 
 def cmd_check(args):
-    """Background check (tray): sync if due, then refresh the update list."""
+    """Background check (the service's): sync if due, then refresh the update list."""
     if runner_pid():
         return 0
     try:
@@ -1362,6 +1374,99 @@ def cmd_shutdown(_args):
     return 0
 
 
+def open_requests():
+    """The FIFO the tray icon writes its requests to: root:wheel 0620, so
+    wheel can write to it and only root can read it."""
+    RUN_DIR.mkdir(parents=True, exist_ok=True)
+    with contextlib.suppress(FileNotFoundError):
+        REQUESTS.unlink()
+    os.mkfifo(REQUESTS, 0o600)
+    try:
+        os.chown(REQUESTS, -1, grp.getgrnam(REQUEST_GROUP).gr_gid)
+        os.chmod(REQUESTS, 0o620)
+    except (KeyError, OSError) as e:
+        print(f"gentoo-update daemon: only root can send requests ({REQUEST_GROUP}: {e})",
+              file=sys.stderr, flush=True)
+    # Open for writing too, so it never reads as closed between writers.
+    return os.open(REQUESTS, os.O_RDWR | os.O_NONBLOCK | os.O_CLOEXEC)
+
+
+def start_check(auto):
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    with open(LOG_DIR / "check.log", "ab") as out:
+        return subprocess.Popen(
+            [sys.executable, "-I", os.path.realpath(__file__), "check", *(["--auto"] if auto else [])],
+            stdin=subprocess.DEVNULL, stdout=out, stderr=out, cwd="/", env=runner_env(), close_fds=True,
+        )
+
+
+def serve(fd):
+    """Check hourly, and a minute after an update (it marks the update list
+    stale), but not while an update runs or is paused: a paused update keeps
+    the tree it was planned against. "check" starts one now unless one is
+    running; "pause" pauses a running update."""
+    checker = None
+    next_check = now() + FIRST_CHECK_DELAY
+    stale_at = None
+    carry = b""
+    while True:
+        words = []
+        if select.select([fd], [], [], DAEMON_POLL)[0]:
+            with contextlib.suppress(BlockingIOError):
+                *lines, carry = (carry + os.read(fd, 4096)).split(b"\n")
+                carry = carry[-16:]  # a word's worth of an unfinished line, at most
+                words = [w.strip() for w in lines]
+        try:
+            if b"pause" in words:
+                pid = runner_pid()
+                if pid:
+                    os.kill(pid, signal.SIGUSR1)
+            if checker is not None:
+                if checker.poll() is None:
+                    continue
+                checker = None
+                next_check = now() + CHECK_INTERVAL
+            if b"check" in words:
+                checker = start_check(auto=False)
+                continue
+            if runner_pid() or load_state()["status"] != "idle":
+                stale_at = None
+                continue
+            if (read_json(PENDING) or {}).get("stale"):
+                stale_at = stale_at or now() + STALE_DELAY
+            else:
+                stale_at = None
+            if now() >= next_check or (stale_at and now() >= stale_at):
+                stale_at = None
+                checker = start_check(auto=True)
+        except Exception:
+            traceback.print_exc()
+            sys.stderr.flush()
+            time.sleep(DAEMON_POLL)
+
+
+def cmd_daemon(_args):
+    """The OpenRC service's process, kept running by supervise-daemon."""
+    if "SUDO_USER" in os.environ:
+        print("daemon is for the OpenRC service: rc-service gentoo-update start", file=sys.stderr)
+        return 2
+    if our_pid(DAEMON_PID, ("daemon",)):
+        print("gentoo-update daemon: already running", file=sys.stderr)
+        return 1
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda *_: sys.exit(0))
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    with pidfile(DAEMON_PID):
+        fd = open_requests()
+        try:
+            serve(fd)
+        finally:
+            os.close(fd)
+            with contextlib.suppress(OSError):
+                REQUESTS.unlink()
+    return 0
+
+
 def stale_processes():
     """Processes that still map files an update replaced."""
     out = []
@@ -1537,8 +1642,8 @@ def main(argv):
     sub.add_parser("plan", help="refresh the update list")
     p = sub.add_parser("start", help="start an update in the background")
     p.add_argument("kind", choices=("world", "preserved-rebuild"))
-    for name in ("version", "pause", "resume", "discard", "boot", "shutdown", "news-read", "post-info",
-                 "depclean-list", "_run"):
+    for name in ("version", "pause", "resume", "discard", "boot", "shutdown", "daemon", "news-read",
+                 "post-info", "depclean-list", "_run"):
         sub.add_parser(name)
     for name in ("depclean", "restart-services"):
         p = sub.add_parser(name)
@@ -1554,7 +1659,7 @@ def main(argv):
         "version": lambda _a: print(f"gentoo-update-root {VERSION}") or 0,
         "check": cmd_check, "sync": cmd_sync, "plan": cmd_plan, "start": cmd_start,
         "pause": cmd_pause, "resume": cmd_resume, "discard": cmd_discard, "boot": cmd_boot,
-        "shutdown": cmd_shutdown, "news-read": cmd_news_read, "post-info": cmd_post_info,
+        "shutdown": cmd_shutdown, "daemon": cmd_daemon, "news-read": cmd_news_read, "post-info": cmd_post_info,
         "depclean-list": cmd_depclean_list, "depclean": cmd_depclean,
         "restart-services": cmd_restart_services, "_run": cmd_run,
     }

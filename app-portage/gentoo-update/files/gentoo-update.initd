@@ -2,9 +2,20 @@
 # Copyright 2026 Gentoo Authors
 # Distributed under the terms of the GNU General Public License v2
 
-description="Pauses a running gentoo-update at shutdown, so it carries on after boot"
+description="Checks for updates in the background, and pauses a running gentoo-update at shutdown so it carries on after boot"
 
 helper=/usr/libexec/gentoo-update/gentoo-update-root
+
+# The daemon checks hourly (syncing at most daily), and takes the tray icon's
+# requests to check now or to pause the update.
+supervisor=supervise-daemon
+command="${helper}"
+command_args="daemon"
+output_log=/var/log/gentoo-update/daemon.log
+error_log=/var/log/gentoo-update/daemon.log
+respawn_delay=10
+respawn_max=5
+respawn_period=600
 
 depend() {
 	# Stopped before the filesystems are unmounted, and before killprocs.
@@ -14,13 +25,16 @@ depend() {
 	keyword -timeout
 }
 
-start() {
+start_pre() {
 	ebegin "Checking for an interrupted system update"
 	"${helper}" boot
 	eend $?
 }
 
-stop() {
+stop_pre() {
+	# Only on the way down: restarting the service (after an upgrade, say)
+	# leaves a running update alone.
+	yesno "${RC_GOINGDOWN}" || return 0
 	ebegin "Pausing any running system update"
 	"${helper}" shutdown
 	eend $?

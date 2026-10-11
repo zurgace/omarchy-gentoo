@@ -31,8 +31,8 @@ RDEPEND="
 
 src_install() {
 	# Plain scripts with the shebang pointed at ${EPYTHON}, not python-exec
-	# wrappers: the sudo rule names the helper's path, and that should be the
-	# script itself.
+	# wrappers, which would drop the -I on the root helper's shebang (so that
+	# no user's site-packages or .pth files are read by a process run as root).
 	cp "${FILESDIR}"/gentoo-update.py gentoo-update || die
 	cp "${FILESDIR}"/gentoo-update-root.py gentoo-update-root || die
 	python_fix_shebang gentoo-update gentoo-update-root
@@ -40,14 +40,10 @@ src_install() {
 	exeinto /usr/libexec/gentoo-update
 	doexe gentoo-update-root
 
-	# Pauses a running update at shutdown; marks a cut-off one at boot.
+	# Checks for updates in the background and takes the tray icon's
+	# requests; pauses a running update at shutdown, marks a cut-off one at
+	# boot. The update window runs the helper through sudo, with a password.
 	newinitd "${FILESDIR}"/gentoo-update.initd gentoo-update
-
-	# Lets the tray icon and the update window run the helper's fixed verbs.
-	insinto /etc/sudoers.d
-	insopts -m 0440
-	newins "${FILESDIR}"/gentoo-update.sudoers gentoo-update
-	insopts -m 0644
 
 	# Tray icons: flat for the item's IconThemePath (Quickshell hands it to Qt
 	# as a fallback search path), and in the icon theme for other hosts.
@@ -68,10 +64,25 @@ src_install() {
 pkg_postinst() {
 	xdg_pkg_postinst
 	if [[ -z ${REPLACING_VERSIONS} ]]; then
-		elog "To pause a running update at shutdown and keep it for after boot:"
+		elog "To check for updates in the background, and to pause a running update"
+		elog "at shutdown so it carries on after boot:"
 		elog "  rc-update add gentoo-update default"
 		elog "  rc-service gentoo-update start"
 		elog "The tray icon starts with your next Omarchy session; to start it"
 		elog "now, run as yourself: setsid -f gentoo-update tray"
 	fi
+	local v
+	for v in ${REPLACING_VERSIONS}; do
+		ver_test "${v}" -lt 1.1.0 || continue
+		elog "gentoo-update no longer has a passwordless sudo rule: the update"
+		elog "window asks for your password, and the gentoo-update service now"
+		elog "checks for updates in the background. To switch over, restart the"
+		elog "service, then the tray icon (or log out and back in):"
+		elog "  rc-service gentoo-update restart"
+		if [[ -e ${EROOT}/etc/sudoers.d/gentoo-update ]]; then
+			ewarn "${EROOT}/etc/sudoers.d/gentoo-update was changed after 1.0 installed it,"
+			ewarn "so Portage left it in place. Remove it to drop that passwordless rule."
+		fi
+		break
+	done
 }
