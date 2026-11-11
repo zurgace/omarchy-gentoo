@@ -43,11 +43,12 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import traceback
 from pathlib import Path
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 
 
 def _path(var, default):
@@ -62,6 +63,7 @@ RUN_DIR = _path("GENTOO_UPDATE_RUN_DIR", "/run/gentoo-update")
 LOG_DIR = _path("GENTOO_UPDATE_LOG_DIR", "/var/log/gentoo-update")
 CGROUP = _path("GENTOO_UPDATE_CGROUP", "/sys/fs/cgroup/gentoo-update")
 PORTAGE_RUN = Path("/run/portage")
+PORTAGE_ETC = _path("GENTOO_UPDATE_PORTAGE_ETC", "/etc/portage")
 
 STATE = STATE_DIR / "state.json"
 PENDING = STATE_DIR / "pending.json"
@@ -73,6 +75,7 @@ DAEMON_PID = RUN_DIR / "daemon.pid"
 REQUESTS = RUN_DIR / "requests"  # FIFO: the tray icon's "check" and "pause"
 LOCK = RUN_DIR / "lock"
 DEPCLEAN = RUN_DIR / "depclean.json"
+FIX = RUN_DIR / "fix.json"
 
 UPDATE_ARGS = ["--update", "--deep", "--newuse", "@world"]
 AUTO_SYNC_AGE = 24 * 3600  # background checks: at most one sync a day (rsync mirror etiquette)
@@ -87,6 +90,12 @@ MERGE_WAIT = {"user": 1800, "shutdown": 300}  # how long a pause waits for a mer
 KEEP_LOGS = 10
 GUESS_SECONDS_PER_MB = 20  # build-time guess for packages never compiled on this machine
 HASH_RE = re.compile(r"^[0-9a-f]{16}$")
+FIX_FILE = "gentoo-update"  # in package.use/: what fix-apply writes, and all of it
+FIX_ROUNDS = 12  # emerge reports USE changes in batches; this many tries at most
+# "cat/pkg-1.2 flag -flag", the package.use lines in emerge's autounmask output
+USE_LINE = re.compile(r"^[<>=~]*\w[\w+.-]*/[\w+.:*-]+( -?\w[\w+@-]*)+$")
+# "- cat/pkg-1.2::repo (Change USE: +flag)", an alternative that would satisfy a dependency
+CHANGE_USE = re.compile(r"^- (?P<cp>\w[\w+.-]*/[\w+.-]+?)-\d[^\s:]*::\S+ \(Change USE: (?P<flags>[^)]+)\)$")
 
 # Services whose restart would end the desktop session or that only a reboot
 # really restarts; listed for the user instead of being restarted.
@@ -468,7 +477,20 @@ def size_estimate(cpv):
     return None
 
 
+def config_fingerprint():
+    """What /etc/portage holds (make.conf, package.use, ...): a change there changes what emerge can do."""
+    h = hashlib.sha256(os.path.realpath(PORTAGE_ETC / "make.profile").encode())
+    for root, dirs, files in os.walk(PORTAGE_ETC):
+        dirs[:] = sorted(d for d in dirs if d != "gnupg")
+        for name in sorted(files):
+            with contextlib.suppress(OSError):
+                st = os.stat(os.path.join(root, name))
+                h.update(f"{root}/{name}\0{st.st_mtime_ns}\0{st.st_size}\n".encode())
+    return h.hexdigest()[:16]
+
+
 def compute_pending():
+    config = config_fingerprint()  # before emerge looks, so an edit during the run shows up as a change
     p = subprocess.run(
         ["emerge", "--pretend", "--verbose", "--color=n", "--nospinner", "--ask=n", *UPDATE_ARGS],
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -500,6 +522,7 @@ def compute_pending():
         "download_kib": sum(x["size_kib"] or 0 for x in pkgs),
         "synced": last_sync(),
         "vdb": vdb_fingerprint(),
+        "config": config,
     }
     write_json(PENDING, res)
     return res
@@ -1199,6 +1222,7 @@ def cmd_check(args):
             old = read_json(PENDING)
             if (args.auto and not synced and old and not old.get("stale")
                     and old.get("synced") == last_sync() and old.get("vdb") == vdb_fingerprint()
+                    and old.get("config") == config_fingerprint()
                     and now() - old.get("checked", 0) < RECHECK_AGE):
                 return 0
             res = compute_pending()
@@ -1402,9 +1426,9 @@ def start_check(auto):
 
 def serve(fd):
     """Check hourly, and a minute after an update (it marks the update list
-    stale), but not while an update runs or is paused: a paused update keeps
-    the tree it was planned against. "check" starts one now unless one is
-    running; "pause" pauses a running update."""
+    stale) or after a change in /etc/portage, but not while an update runs or
+    is paused: a paused update keeps the tree it was planned against. "check"
+    starts one now unless one is running; "pause" pauses a running update."""
     checker = None
     next_check = now() + FIRST_CHECK_DELAY
     stale_at = None
@@ -1432,7 +1456,9 @@ def serve(fd):
             if runner_pid() or load_state()["status"] != "idle":
                 stale_at = None
                 continue
-            if (read_json(PENDING) or {}).get("stale"):
+            pend = read_json(PENDING) or {}
+            config = config_fingerprint()
+            if pend.get("stale") or pend.get("config", config) != config:
                 stale_at = stale_at or now() + STALE_DELAY
             else:
                 stale_at = None
@@ -1609,6 +1635,98 @@ def cmd_depclean(args):
         os.close(lock)
 
 
+def use_changes(text):
+    """The package.use lines emerge says it needs: those of its autounmask "USE
+    changes" section, or else the first alternative of "Change USE" that
+    only turns flags on. A keyword, mask or license change is not among them:
+    that is the user's decision."""
+    lines, in_use = [], False
+    for line in text.splitlines():
+        if line.startswith("The following "):
+            in_use = "USE changes" in line
+        elif in_use and USE_LINE.match(line):
+            lines.append(line)
+    block = re.search(r"^!!! One of the following packages is required.*\n((?:- .*\n)+)", text, re.M)
+    alts = [CHANGE_USE.match(x) for x in block[1].splitlines()] if block else []
+    alts = [(m["cp"], [f.lstrip("+") for f in m["flags"].split()]) for m in alts if m]
+    if not lines and alts:
+        cp, flags = next((a for a in alts if not any(f.startswith("-") for f in a[1])), alts[0])
+        lines.append(f"{cp} {' '.join(flags)}")
+    return lines
+
+
+def simulate_fix():
+    """Find the package.use lines that let emerge calculate the update, by
+    trying them in a scratch copy of /etc/portage. emerge names only the
+    USE changes it has run into, so this goes round until it succeeds."""
+    package_use = PORTAGE_ETC / "package.use"
+    if not package_use.is_dir():
+        return {"ok": False, "error": f"{package_use} is not a directory; gentoo-update writes its changes there."}
+    lines = []
+    with tempfile.TemporaryDirectory(prefix="gentoo-update-fix-") as tmp:
+        etc = Path(tmp) / "etc" / "portage"
+        shutil.copytree(PORTAGE_ETC, etc, symlinks=True, ignore=shutil.ignore_patterns("gnupg"))
+        (etc / "gnupg").symlink_to(PORTAGE_ETC / "gnupg")
+        profile = etc / "make.profile"
+        if profile.is_symlink():  # relative to /etc/portage
+            profile.unlink()
+            profile.symlink_to((PORTAGE_ETC / "make.profile").resolve())
+        env = child_env()
+        env["PORTAGE_CONFIGROOT"] = tmp
+        for _ in range(FIX_ROUNDS):
+            p = subprocess.run(
+                ["emerge", "--pretend", "--verbose", "--color=n", "--nospinner", "--ask=n",
+                 "--autounmask-backtrack=y", *UPDATE_ARGS],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, errors="replace", env=env,
+            )
+            if p.returncode == 0:
+                pkgs = parse_pretend(p.stdout)
+                return {"ok": True, "lines": lines, "packages": len(pkgs),
+                        "source": sum(1 for x in pkgs if not x["binary"])}
+            new = [x for x in use_changes(p.stdout) if x not in lines]
+            if not new:
+                break
+            lines += new
+            with open(etc / "package.use" / FIX_FILE, "a", encoding="utf-8") as f:
+                f.write("\n" + "\n".join(new) + "\n")
+    return {"ok": False, "error": "\n".join(p.stdout.splitlines()[-40:])}
+
+
+def cmd_fix_list(_args):
+    lock = take_lock(wait=True, message="Waiting for a background check to finish...")
+    try:
+        with pidfile(CHECK_PID):
+            res = simulate_fix()
+    finally:
+        os.close(lock)
+    if res["ok"]:
+        res["hash"] = hashlib.sha256("\n".join(res["lines"]).encode()).hexdigest()[:16]
+        write_json(FIX, {"lines": res["lines"], "hash": res["hash"], "time": now()})
+    json.dump(res, sys.stdout)
+    print()
+    return 0
+
+
+def cmd_fix_apply(args):
+    data = read_json(FIX) or {}
+    if data.get("hash") != args.hash or now() - data.get("time", 0) > 3600 or not data.get("lines"):
+        print("The list of changes is out of date; look again before changing anything.")
+        return 1
+    path = PORTAGE_ETC / "package.use" / FIX_FILE
+    old = path.read_text(encoding="utf-8").splitlines() if path.exists() else [
+        "# USE changes gentoo-update worked out so that emerge can calculate the update."]
+    new = [x for x in data["lines"] if x not in old]
+    if not new:
+        print(f"{path} has them already.")
+        return 0
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_text("\n".join([*old, f"# {time.strftime('%Y-%m-%d')}", *new]) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+    print(f"Added {len(new)} lines to {path}")
+    return 0
+
+
 def cmd_restart_services(args):
     info = services_info()
     if info["hash"] != args.hash or not info["restart"]:
@@ -1643,9 +1761,9 @@ def main(argv):
     p = sub.add_parser("start", help="start an update in the background")
     p.add_argument("kind", choices=("world", "preserved-rebuild"))
     for name in ("version", "pause", "resume", "discard", "boot", "shutdown", "daemon", "news-read",
-                 "post-info", "depclean-list", "_run"):
+                 "post-info", "depclean-list", "fix-list", "_run"):
         sub.add_parser(name)
-    for name in ("depclean", "restart-services"):
+    for name in ("depclean", "restart-services", "fix-apply"):
         p = sub.add_parser(name)
         p.add_argument("hash")
     args = ap.parse_args(argv)
@@ -1661,6 +1779,7 @@ def main(argv):
         "pause": cmd_pause, "resume": cmd_resume, "discard": cmd_discard, "boot": cmd_boot,
         "shutdown": cmd_shutdown, "daemon": cmd_daemon, "news-read": cmd_news_read, "post-info": cmd_post_info,
         "depclean-list": cmd_depclean_list, "depclean": cmd_depclean,
+        "fix-list": cmd_fix_list, "fix-apply": cmd_fix_apply,
         "restart-services": cmd_restart_services, "_run": cmd_run,
     }
     return verbs[args.verb](args)

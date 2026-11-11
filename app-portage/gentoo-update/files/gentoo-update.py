@@ -38,7 +38,7 @@ import time
 import tty
 from pathlib import Path
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 
 STATE_DIR = Path(os.environ.get("GENTOO_UPDATE_STATE_DIR") or "/var/lib/gentoo-update")
 RUN_DIR = Path(os.environ.get("GENTOO_UPDATE_RUN_DIR") or "/run/gentoo-update")
@@ -588,6 +588,29 @@ def show_packages(pend):
         print(f"  {DIM}~? is a guess from the source size: never compiled on this machine before.{RESET}")
 
 
+def fix_step():
+    """Offer the package.use lines that would let emerge calculate the update.
+    True if they were added."""
+    main_msg("Looking for a fix...")
+    rc, out = run_with_spinner("Trying USE changes", helper_cmd(["fix-list"]))
+    try:
+        fix = json.loads(out.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        fix = {"ok": False, "error": out}
+    if not fix.get("ok"):
+        warn_msg("No fix to offer: it takes more than USE changes (a keyword, a mask, a blocker). The error above says what.")
+        return False
+    if not fix["lines"]:
+        return True  # settled meanwhile
+    print(f"  {plural(len(fix['lines']), 'USE change')} would let emerge calculate the update "
+          f"({plural(fix['packages'], 'package')}, {fix['source']} to compile):")
+    for line in fix["lines"]:
+        print(f"    {line}")
+    if not ask("Add them to /etc/portage/package.use/gentoo-update?", default=False):
+        return False
+    return helper("fix-apply", fix["hash"]).returncode == 0
+
+
 def plan_step():
     main_msg("Looking for updates...")
     rc, out = run_with_spinner("Calculating dependencies", helper_cmd(["plan"]))
@@ -599,7 +622,7 @@ def plan_step():
     if not pend.get("ok"):
         error_msg("emerge could not calculate the update:")
         print(pend.get("error") or out)
-        return None
+        return plan_step() if fix_step() else None
     return pend
 
 

@@ -85,4 +85,12 @@ pkg_postinst() {
 		fi
 		break
 	done
+	for v in ${REPLACING_VERSIONS}; do
+		ver_test "${v}" -lt 1.2.0 || continue
+		elog "When emerge can't calculate the update, the update window now offers"
+		elog "the package.use lines that fix it, and the service checks again soon"
+		elog "after /etc/portage changes. To switch the service over:"
+		elog "  rc-service gentoo-update restart"
+		break
+	done
 }
