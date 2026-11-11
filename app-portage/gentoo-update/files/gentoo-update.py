@@ -38,7 +38,7 @@ import time
 import tty
 from pathlib import Path
 
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 
 STATE_DIR = Path(os.environ.get("GENTOO_UPDATE_STATE_DIR") or "/var/lib/gentoo-update")
 RUN_DIR = Path(os.environ.get("GENTOO_UPDATE_RUN_DIR") or "/run/gentoo-update")
@@ -119,13 +119,36 @@ def plural(n, word, words=None):
     return f"{n} {word if n == 1 else (words or word + 's')}"
 
 
-def runner_pid():
-    """The update runner, from its pid file."""
+def our_pid(path, verbs):
+    """PID from one of the root helper's pid files, if that process is the
+    helper running one of verbs (a stale file can name a reused PID)."""
     with contextlib.suppress(OSError, ValueError, IndexError):
-        pid = int(JOB_PID.read_text().split()[0])
-        if b"_run" in Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0"):
+        pid = int(path.read_text().split()[0])
+        argv = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+        if any(b"gentoo-update-root" in a for a in argv) and any(v.encode() in argv for v in verbs):
             return pid
     return None
+
+
+def runner_pid():
+    """The update runner, from its pid file."""
+    return our_pid(JOB_PID, ("_run",))
+
+
+def skipped_text(skipped):
+    """Why emerge leaves these updates out: a heading, then a line each."""
+    lines = [f"{plural(len(skipped), 'update')} skipped over a dependency conflict:"]
+    for s in skipped:
+        by = ", ".join(s["by"][:4]) + (f" and {len(s['by']) - 4} more" if len(s["by"]) > 4 else "")
+        by, verb = (by, "needs" if len(s["by"]) == 1 else "need") if by else ("other packages", "need")
+        if s["use"]:
+            lines.append(f"  {s['package']}: {by} {verb} it built with {' '.join(s['use'])}")
+        else:
+            lines.append(f"  {s['package']}: the update conflicts with what {by} {verb}")
+    if any(s["use"] for s in skipped):
+        lines.append("  To let them update, add those flags in /etc/portage/package.use, "
+                     "or remove the packages that need them.")
+    return lines
 
 
 def snapshot():
@@ -142,9 +165,7 @@ def snapshot():
             job = st.get("job") or {}
             prog, running = {"pid": pid, "status": "running", "log": job.get("log"), "tasks": [],
                              "done": len(job.get("done_cpvs", [])), "total": job.get("planned", 0)}, True
-    checking = False
-    with contextlib.suppress(OSError, ValueError, IndexError):
-        checking = pid_alive(int(CHECK_PID.read_text().split()[0]))
+    checking = bool(our_pid(CHECK_PID, ("check", "plan", "sync", "fix-list")))
     return st, (prog if running else None), pend, checking
 
 
@@ -588,11 +609,18 @@ def show_packages(pend):
         print(f"  {DIM}~? is a guess from the source size: never compiled on this machine before.{RESET}")
 
 
+def show_skipped(pend):
+    if pend.get("skipped"):
+        head, *lines = skipped_text(pend["skipped"])
+        warn_msg(head)
+        print("\n".join(lines))
+
+
 def fix_step():
     """Offer the package.use lines that would let emerge calculate the update.
     True if they were added."""
     main_msg("Looking for a fix...")
-    rc, out = run_with_spinner("Trying USE changes", helper_cmd(["fix-list"]))
+    _rc, out = run_with_spinner("Trying USE changes", helper_cmd(["fix-list"]))
     try:
         fix = json.loads(out.strip().splitlines()[-1])
     except (ValueError, IndexError):
@@ -655,7 +683,7 @@ def report_job(outcome):
         for sb in job.get("saved", []):
             print(f"  {sb['cpv']}: {sb.get('phase', 'compile')} progress saved"
                   + (f" ({fmt_bytes(sb['size'])})" if sb.get("size") else ""))
-        print(f"  Resume it from the tray icon or by running gentoo-update; it survives a reboot.")
+        print("  Resume it from the tray icon or by running gentoo-update; it survives a reboot.")
         return
     last = st.get("last") or {}
     if last.get("failed"):
@@ -693,7 +721,7 @@ def post_update_steps(updated):
 
     if updated:
         main_msg("Looking for packages that are no longer needed...")
-        rc, out = run_with_spinner("Calculating dependencies", helper_cmd(["depclean-list"]))
+        _rc, out = run_with_spinner("Calculating dependencies", helper_cmd(["depclean-list"]))
         try:
             dc = json.loads(out.strip().splitlines()[-1])
         except (ValueError, IndexError):
@@ -818,12 +846,14 @@ def flow(args):
     if pend is None:
         return 1
     if not pend["packages"]:
-        info_msg("The system is up to date")
+        show_skipped(pend)
+        info_msg("Nothing else to update" if pend.get("skipped") else "The system is up to date")
         post_update_steps(updated=False)
         finish("done", updated=False)
         return 0
 
     show_packages(pend)
+    show_skipped(pend)
     if not ask("Proceed with update?", default=True):
         return 0
 
@@ -904,7 +934,9 @@ def last_log():
 
 def cmd_status(args):
     st, prog, pend, checking = snapshot()
-    pending = pend.get("packages") if pend and pend.get("ok") and not pend.get("stale") else []
+    fresh = pend and pend.get("ok") and not pend.get("stale")
+    pending = pend.get("packages") if fresh else []
+    skipped = pend.get("skipped") or [] if fresh else []
     paused = st.get("status") in ("paused", "running") and not prog
     if args.quiet:
         return 0 if (prog or paused or pending) else 1
@@ -925,8 +957,10 @@ def cmd_status(args):
         print("Not checked since the last update; run: gentoo-update check")
     elif pending:
         print(f"{plural(len(pending), 'update')} available")
-    else:
+    elif not skipped:
         print("Up to date" if pend else "Not checked yet")
+    if skipped:
+        print("\n".join(skipped_text(skipped)))
     return 0
 
 
@@ -1116,7 +1150,12 @@ class Tray:
         from gi.repository import Gio, GLib
 
         self.Gio, self.GLib = Gio, GLib
-        self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        try:
+            self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        except GLib.Error as e:
+            # At logout the bus goes first: GLib ends the running tray with
+            # SIGTERM, and the respawner starts it once more, too late.
+            sys.exit(f"gentoo-update tray: no session bus ({e.message})")
         self.started = time.time()
         self.memory = read_json(USER_STATE / "tray.json") or {}
         self.view = {}
@@ -1269,10 +1308,10 @@ class Tray:
         st, prog, pend, checking = snapshot()
         # Until the service has picked up a "check" (or decided against it).
         checking = checking or time.time() - self.check_asked < 5
-        job = st.get("job") or {}
         last = st.get("last") or {}
         pending = pend.get("packages") or [] if pend and pend.get("ok") else []
         stale = bool(pend and pend.get("stale"))
+        skipped = pend.get("skipped") or [] if pend and pend.get("ok") and not stale else []
         if prog:
             state = "pausing" if prog.get("status") == "pausing" else "updating"
         elif st.get("status") in ("paused", "running"):
@@ -1283,23 +1322,26 @@ class Tray:
             state = "error"
         elif last.get("result") == "failed" and last.get("finished", 0) > (pend or {}).get("checked", 0):
             state = "error"
+        elif skipped:
+            state = "skipped"
         elif pending and not stale:
             state = "available"
         elif pend:
             state = "uptodate"
         else:
             state = "unknown"
-        view = {"state": state, "st": st, "prog": prog, "pend": pend, "pending": pending}
+        view = {"state": state, "st": st, "prog": prog, "pend": pend, "pending": pending, "skipped": skipped}
         self.apply(view, initial)
 
     def apply(self, view, initial):
-        state, prog, pend, st = view["state"], view["prog"], view["pend"], view["st"]
+        state, st = view["state"], view["st"]
         pending = view["pending"]
         job = st.get("job") or {}
         icon = {
             "updating": "gentoo-update-updating-symbolic", "pausing": "gentoo-update-updating-symbolic",
             "paused": "gentoo-update-paused-symbolic", "checking": "gentoo-update-checking-symbolic",
-            "error": "gentoo-update-error-symbolic", "available": "gentoo-update-available-symbolic",
+            "error": "gentoo-update-error-symbolic", "skipped": "gentoo-update-error-symbolic",
+            "available": "gentoo-update-available-symbolic",
         }.get(state, "gentoo-update-symbolic")
         title, desc = self.describe(view)
         old_state = self.view.get("state")
@@ -1310,6 +1352,7 @@ class Tray:
             self.tooltip = (title, desc)
             self.emit(self.ITEM_PATH, "org.kde.StatusNotifierItem", "NewToolTip")
         menu_key = (state, len(pending), tuple(p["cpv"] for p in pending[:40]), title,
+                    tuple(s["package"] for s in view["skipped"]),
                     bool(job.get("saved")), bool((st.get("last") or {}).get("log") or job.get("log")))
         if menu_key != self.view.get("menu_key"):
             self.build_menu(view)
@@ -1345,6 +1388,10 @@ class Tray:
                 return "Updates need attention · emerge can't calculate them", "Click to see why"
             failed = (st.get("last") or {}).get("failed") or []
             return f"Last update had problems{': ' + ', '.join(short_name(f) for f in failed[:3]) if failed else ''}", ""
+        if state == "skipped":
+            more = f"{plural(len(pending), 'other update')} available · " if pending else ""
+            return (f"Updates need attention · {len(view['skipped'])} skipped over a dependency conflict",
+                    more + "Click to see why")
         if state == "available":
             n = len(pending)
             title = f"{plural(n, 'update')} available"
@@ -1360,9 +1407,8 @@ class Tray:
         return "Gentoo Update · not checked yet", ""
 
     def build_menu(self, view):
-        state, st = view["state"], view["st"]
+        state = view["state"]
         pending = view["pending"]
-        job = st.get("job") or {}
         items = [MenuItem(self.tooltip[0], enabled=False), MenuItem(separator=True)]
         if state in ("updating", "pausing"):
             items.append(MenuItem("Show progress…", self.open_window))
@@ -1370,13 +1416,13 @@ class Tray:
         elif state == "paused":
             items.append(MenuItem("Resume update…", self.open_window))
             items.append(MenuItem("Discard paused update…", lambda: self.open_window(["--discard"])))
-        elif state == "available":
+        elif pending and state in ("available", "skipped"):
             items.append(MenuItem(f"Update now ({len(pending)})…", self.open_window))
         else:
             items.append(MenuItem("Open updater…", self.open_window))
         items.append(MenuItem("Check for updates", self.check_now,
                               enabled=state not in ("updating", "pausing", "checking", "paused")))
-        if pending and state in ("available", "error"):
+        if pending and state in ("available", "error", "skipped"):
             subs = []
             for p in pending[:40]:
                 ver = f"{p['old']} → {p['version']}" if p.get("old") else f"{p['version']} (new)"
@@ -1385,6 +1431,11 @@ class Tray:
                 subs.append(MenuItem(f"… and {len(pending) - 40} more", enabled=False))
             items.append(MenuItem(separator=True))
             items.append(MenuItem(f"Pending updates ({len(pending)})", children=subs))
+        if state == "skipped":
+            if not pending:
+                items.append(MenuItem(separator=True))
+            subs = [MenuItem(line.strip(), enabled=False) for line in skipped_text(view["skipped"])[1:]]
+            items.append(MenuItem(f"Skipped updates ({len(view['skipped'])})", children=subs))
         if last_log():
             items.append(MenuItem(separator=True))
             items.append(MenuItem("View update log", lambda: self.launched(open_log_window(last_log()))))
@@ -1449,11 +1500,11 @@ class Tray:
         pending = view["pending"]
         job = st.get("job") or {}
         last = st.get("last") or {}
-        if state == "available":
+        if state in ("available", "skipped"):
             seen = set(self.memory.get("notified", []))
             current = [p["cpv"] for p in pending]
             if any(c not in seen for c in current):
-                title, _ = self.describe(view)
+                title, _ = self.describe({**view, "state": "available"})
                 self.notify(title, "Click to review and install them.", (("default", "Update"), ("update", "Update now")))
                 self.remember(notified=current)
         if last.get("id") and last.get("id") != self.memory.get("notified_result"):
@@ -1487,6 +1538,11 @@ class Tray:
             if key != self.memory.get("notified_error"):
                 self.remember(notified_error=key)
                 self.notify("Updates need attention", "emerge can't calculate the update. Click to see why.")
+        skipped = [s["package"] for s in view["skipped"]]
+        if skipped and skipped != self.memory.get("notified_skipped"):
+            self.remember(notified_skipped=skipped)
+            self.notify("Updates need attention",
+                        f"{plural(len(skipped), 'update')} skipped over a dependency conflict. Click to see why.")
 
     # -- actions
 

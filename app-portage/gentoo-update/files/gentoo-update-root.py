@@ -48,7 +48,7 @@ import time
 import traceback
 from pathlib import Path
 
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 
 
 def _path(var, default):
@@ -183,7 +183,7 @@ def runner_pid():
 
 
 def checker_pid():
-    return our_pid(CHECK_PID, ("check", "plan", "sync"))
+    return our_pid(CHECK_PID, ("check", "plan", "sync", "fix-list"))
 
 
 @contextlib.contextmanager
@@ -414,6 +414,58 @@ def parse_pretend(text):
     return pkgs
 
 
+# "media-libs/harfbuzz:0", a package in emerge's list of skipped updates
+SLOT_ATOM = re.compile(r"^\w[\w+.-]*/[\w+.-]+:\S+$")
+
+
+def build_flags(line):
+    """Flags a build has on, from its USE="..." ABI_X86="..." part of a line."""
+    on = set()
+    for name, values in re.findall(r'\b([A-Z][A-Z0-9_]*)="([^"]*)"', line):
+        for v in values.split():
+            v = v.strip("()").rstrip("%*")
+            if v and not v.startswith("-"):
+                on.add(v if name == "USE" else f"{name.lower()}_{v}")
+    return on
+
+
+def skipped_updates(text):
+    """emerge's "One or more updates/rebuilds have been skipped due to a
+    dependency conflict" list: per package, the flags that the installed
+    packages needing it ask for and its new build doesn't have, and those
+    packages. emerge still exits 0 when it leaves these out."""
+    found, cur, new, block = {}, None, set(), False
+    for line in text.splitlines():
+        line = re.sub(r"\x1b\[[0-9;]*m", "", line)
+        if "have been skipped due to a dependency conflict" in line:
+            block = True
+        elif not block:
+            continue
+        elif SLOT_ATOM.match(line):
+            cur = found.setdefault(line, {"package": line, "use": [], "by": []})
+        elif line.strip() and not line.startswith(" "):
+            block = False
+        elif cur and line.rstrip().endswith(" conflicts with"):
+            new = build_flags(line)
+        elif cur and " required by " in line:
+            atom, _, parent = line.strip().partition(" required by ")
+            deps = re.search(r"\[([^\]]*)\]", atom)
+            for dep in deps[1].split(",") if deps else []:
+                dep = re.sub(r"\([+-]\)", "", dep)
+                if dep.endswith(("?", "=")):  # conditional on the parent's own flags
+                    continue
+                want_off = dep.startswith(("-", "!"))
+                flag = dep.lstrip("-!")
+                if (flag in new) == want_off and (dep if want_off else flag) not in cur["use"]:
+                    cur["use"].append(dep if want_off else flag)
+            m = re.match(r"\(([^,\s)]+)", parent)
+            cpv = m[1].split("::")[0].split(":")[0] if m else ""
+            cp = cpv_cp(strip_build_id(cpv)) or cpv
+            if cp and cp not in cur["by"]:
+                cur["by"].append(cp)
+    return list(found.values())
+
+
 def load_history():
     """{cat/pn: [seconds]} for packages compiled on this machine, from emerge.log."""
     hist, starts, kinds = {}, {}, {}
@@ -516,6 +568,7 @@ def compute_pending():
         "ok": ok,
         "error": None if ok else "\n".join(p.stdout.splitlines()[-80:]),
         "packages": pkgs,
+        "skipped": skipped_updates(p.stdout) if ok else [],
         "binary": sum(1 for x in pkgs if x["binary"]),
         "source": sum(1 for x in pkgs if not x["binary"]),
         "compile_seconds": sum(x["estimate"] or 0 for x in pkgs),

@@ -1,5 +1,7 @@
 #!/usr/bin/python3
-"""Tests for gentoo-update's `fix-list` / `fix-apply` (the root helper).
+"""Tests for gentoo-update's `fix-list` / `fix-apply` (the root helper), and
+for how it reads the updates emerge skips over a dependency conflict (also
+from the update logs in /var/log/gentoo-update).
 
   tools/test-gentoo-update-fix.py          # parsing and applying, instant
   tools/test-gentoo-update-fix.py --live   # also: break a copy of /etc/portage the way
@@ -102,6 +104,70 @@ assert root.config_fingerprint() == before
 (use_dir / "lutris").write_text("media-libs/libsdl2 abi_x86_32 wayland\n")
 assert root.config_fingerprint() != before
 print("ok: parsing, applying, fingerprint")
+
+# --- skipped_updates: emerge leaves updates out yet exits 0 (from 2026-11-11) ---
+
+SKIPPED = """\
+Total: 29 packages (21 upgrades, 1 in new slot, 7 reinstalls, 15 binaries, 1 uninstall), Size of downloads: 363563 KiB
+
+WARNING: One or more updates/rebuilds have been skipped due to a dependency conflict:
+
+media-libs/harfbuzz:0
+
+  (media-libs/harfbuzz-12.3.2-6:0/6.0.0::gentoo, binary scheduled for merge) USE="cairo glib graphite icu introspection truetype -debug -doc -experimental -test" ABI_X86="(64) -32 (-x32)" conflicts with
+    >=media-libs/harfbuzz-1.3.0[truetype,abi_x86_32(-),abi_x86_64(-)] required by (media-libs/freetype-2.15.0:2/2::gentoo, ebuild scheduled for merge) USE="X adobe-cff -brotli" ABI_X86="32 (64) (-x32)"
+
+    >=media-libs/harfbuzz-11.0.0:=[glib(+),introspection,truetype(+),abi_x86_32(-),abi_x86_64(-)] required by (x11-libs/pango-1.58.2:0/0::gentoo, ebuild scheduled for merge) USE="X introspection -debug" ABI_X86="32 (64) (-x32)"
+
+
+media-libs/opus:0
+
+  (media-libs/opus-1.5.2-12:0/0::gentoo, binary scheduled for merge) USE="-custom-modes -debug" ABI_X86="(64) -32 (-x32)" CPU_FLAGS_X86="sse" conflicts with
+    media-libs/opus:0/0=[abi_x86_32(-),abi_x86_64(-)] required by (media-libs/libsndfile-1.2.2-r2-22:0/0::gentoo, installed) USE="alsa -minimal -sqlite -test" ABI_X86="32 (64) (-x32)"
+
+    media-libs/opus:=[abi_x86_32(-),abi_x86_64(-),custom-modes?] required by (media-libs/libsndfile-1.2.2-r2-22:0/0::gentoo, installed) USE="alsa -minimal -sqlite -test" ABI_X86="32 (64) (-x32)"
+
+
+
+The following packages are causing rebuilds:
+
+  (dev-qt/qtsvg-6.11.3-1:6/6.11.3::gentoo, binary scheduled for merge) causes rebuilds for:
+    (gui-apps/quickshell-0.3.2:0/0::guru, ebuild scheduled for merge)
+"""
+assert root.skipped_updates(SKIPPED) == [
+    {"package": "media-libs/harfbuzz:0", "use": ["abi_x86_32"], "by": ["media-libs/freetype", "x11-libs/pango"]},
+    {"package": "media-libs/opus:0", "use": ["abi_x86_32"], "by": ["media-libs/libsndfile"]},
+], root.skipped_updates(SKIPPED)
+assert root.skipped_updates(SKIPPED.split("WARNING")[0] + SKIPPED.split("The following")[1]) == []
+# a slot conflict, not a flag: still listed, with no flags to name
+SLOT_ONLY = SKIPPED.replace("[truetype,abi_x86_32(-),abi_x86_64(-)]", "").replace(
+    ":=[glib(+),introspection,truetype(+),abi_x86_32(-),abi_x86_64(-)]", ":0/7=")
+assert root.skipped_updates(SLOT_ONLY)[0]["use"] == [], root.skipped_updates(SLOT_ONLY)
+
+# How the window and `gentoo-update status` put it.
+loader = importlib.machinery.SourceFileLoader("user", str(here.parent / "app-portage/gentoo-update/files/gentoo-update.py"))
+user = importlib.util.module_from_spec(importlib.util.spec_from_loader("user", loader))
+loader.exec_module(user)
+text = user.skipped_text(root.skipped_updates(SKIPPED))
+assert text[:3] == [
+    "2 updates skipped over a dependency conflict:",
+    "  media-libs/harfbuzz:0: media-libs/freetype, x11-libs/pango need it built with abi_x86_32",
+    "  media-libs/opus:0: media-libs/libsndfile needs it built with abi_x86_32",
+], text
+assert user.skipped_text(root.skipped_updates(SLOT_ONLY))[1] == \
+    "  media-libs/harfbuzz:0: the update conflicts with what media-libs/freetype, x11-libs/pango need"
+
+# The update logs this laptop has kept: every @world run from 2026-10-22 until
+# package.use covers the 32-bit libraries printed the warning, and only abi_x86_32 was missing.
+logs = sorted(Path("/var/log/gentoo-update").glob("2*-world.log"))
+for log in logs:
+    data = log.read_text(errors="replace")
+    found = root.skipped_updates(data)
+    assert bool(found) == ("skipped due to a dependency conflict" in data), log
+    for s in found:
+        assert root.SLOT_ATOM.match(s["package"]) and s["by"] and s["use"] == ["abi_x86_32"], (log, s)
+print(f"ok: skipped updates, {len(logs)} update logs "
+      f"({sum('skipped due to' in x.read_text(errors='replace') for x in logs)} with the warning)")
 
 # --- live: the way lutris once broke the update, found again from scratch --------
 

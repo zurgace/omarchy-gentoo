@@ -93,4 +93,11 @@ pkg_postinst() {
 		elog "  rc-service gentoo-update restart"
 		break
 	done
+	for v in ${REPLACING_VERSIONS}; do
+		ver_test "${v}" -lt 1.2.1 || continue
+		elog "The tray icon now also flags updates that emerge skips over a dependency"
+		elog "conflict (before, it called those runs fine). The running tray icon is"
+		elog "the old one until you log out and back in."
+		break
+	done
 }
