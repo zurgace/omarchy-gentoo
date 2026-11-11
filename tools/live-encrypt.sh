@@ -37,6 +37,7 @@ step "1/7 Checks"
 ((EUID == 0)) || die "Run as root."
 [[ -b $p3 && -b $esp ]] || die "The T480's partitions aren't here (PARTUUIDs not found)."
 mountpoint -q /mnt/backup || die "Open the backup disk and mount it at /mnt/backup first (see the top of this script)."
+[[ -d /mnt/backup/@home.bak ]] || die "No backup on /mnt/backup: run phase 20 first."
 version=$(cryptsetup --version | awk '{print $2}')
 printf '2.4\n%s\n' "$version" | sort -V -C || die "cryptsetup $version is too old; 2.4 or later."
 # A re-run after a failure may find this script's own mounts under /mnt/root.

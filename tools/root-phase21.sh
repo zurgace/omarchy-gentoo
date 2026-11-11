@@ -7,8 +7,11 @@
 #   The old swap's plaintext pages are discarded first.
 # - The ESP is mounted at /boot instead of /efi and holds the kernel, the
 #   initramfs and GRUB's files, so GRUB needs no key after encryption and
-#   the passphrase is asked once. The old /boot stays in /boot.plain until
-#   phase 22.
+#   the passphrase is asked once.
+# - A way back without a live USB: the old /boot stays on btrfs (hidden
+#   under the new mount, where the old GRUB still reads it), and the old
+#   GRUB stays as boot entry "gentoo-old" (F12 at the Lenovo logo). Phase 22
+#   removes both. No backup is needed for this phase: it changes no data.
 # - dracut adds its crypt module and dm_crypt to the initramfs.
 # Every step is idempotent, so it is safe to re-run after a failure.
 #
@@ -22,14 +25,12 @@ if ((EUID != 0)); then
 fi
 
 swap=/dev/disk/by-partuuid/b12dfcf3-6e8c-4256-9731-47e3d2bd71b6
+esp=/dev/disk/by-partuuid/d03c74bc-8aee-4e6b-8e80-cdbaa9b75515
 kver=6.18.63-gentoo-dist
 
 step() {
 	printf '\n\033[1;32m==> %s\033[0m\n' "$*"
 }
-
-read -rp "Has phase 20 (the backup) finished? [y/N] " ok
-[[ $ok == [yY] ]] || exit 1
 
 step "1/6 Snapshot / with snapper (rollback point)"
 snapper --config root create --cleanup-algorithm number --print-number \
@@ -64,15 +65,19 @@ add_dracutmodules+=" crypt "
 add_drivers+=" dm_crypt "
 EOF
 
-step "4/6 Mount the ESP at /boot and move the kernel onto it"
+step "4/6 Mount the ESP at /boot and copy the kernel onto it"
 if ! mountpoint -q /boot; then
-	mkdir -p /boot.plain
-	find /boot -mindepth 1 -maxdepth 1 -exec mv -t /boot.plain {} +
-	if mountpoint -q /efi; then umount /efi; fi
+	mountpoint -q /efi || mount -t vfat -o umask=0077,tz=UTC "$esp" /efi
+	cp -r --preserve=timestamps /boot/. /efi/
+	if [[ ! -e /efi/EFI/gentoo-old/grubx64.efi ]]; then
+		mkdir -p /efi/EFI/gentoo-old
+		cp /efi/EFI/gentoo/grubx64.efi /efi/EFI/gentoo-old/
+		efibootmgr -q --create --disk /dev/nvme0n1 --part 1 --label gentoo-old --loader '\EFI\gentoo-old\grubx64.efi'
+	fi
+	umount /efi
 	sed -i -E 's|^(UUID=F3E6-1A7D\s+)/efi(\s)|\1/boot\2|' /etc/fstab
 	mount /boot
 fi
-cp -r --preserve=timestamps /boot.plain/. /boot/
 
 step "5/6 GRUB onto the ESP's new layout, a new initramfs, grub.cfg"
 grub-install --target=x86_64-efi --efi-directory=/boot --bootloader-id=gentoo
@@ -84,8 +89,8 @@ step "6/6 Check"
 findmnt /boot
 grep -E '/boot|cryptswap' /etc/fstab
 lsinitrd "/boot/initramfs-$kver.img" | grep -E 'usr/bin/cryptsetup$|dm-crypt\.ko'
-grep -qE "^\s*linux\s+/vmlinuz-$kver " /boot/grub/grub.cfg && echo "grub.cfg loads /vmlinuz-$kver from the ESP"
-efibootmgr | grep -i gentoo
+grep -E "^\s*linux\s+/vmlinuz-$kver " /boot/grub/grub.cfg # fails unless GRUB loads the kernel from the ESP
+efibootmgr | grep -E '^BootOrder|gentoo' # gentoo first, gentoo-old as the way back
 cryptsetup status cryptswap | grep -E 'type|cipher|keysize'
 
 cat <<'EOF'
@@ -93,5 +98,6 @@ cat <<'EOF'
 Phase 21 complete. Reboot now; it should boot as before. Then check:
   findmnt /boot          the ESP (vfat)
   swapon --show          /dev/dm-0, 16G
-Next: Stage 2 from the live USB (live-encrypt.sh on the backup disk).
+If the new boot fails: F12 at the Lenovo logo, pick gentoo-old.
+Next, once the USB sticks are here: phase 20 (backup), then Stage 2.
 EOF

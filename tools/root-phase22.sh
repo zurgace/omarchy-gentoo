@@ -4,7 +4,9 @@
 # - grub.cfg regenerated from /etc/default/grub (rd.luks.uuid=), as every
 #   kernel update will; live-encrypt.sh had patched it by hand.
 # - btrfs grows back over the GiB the live script freed.
-# - /boot.plain and the empty /efi from phase 21 go.
+# - Phase 21's way back goes (it can't read an encrypted disk): the old
+#   /boot files hidden under the ESP's mount, the "gentoo-old" boot entry,
+#   and the empty /efi.
 # Every step is idempotent, so it is safe to re-run after a failure.
 #
 #   sudo bash ~/src/omarchy-gentoo/tools/root-phase22.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase22.log
@@ -39,9 +41,16 @@ grep '^GRUB_CMDLINE_LINUX=.*rd\.luks\.uuid' /etc/default/grub
 grub-mkconfig -o /boot/grub/grub.cfg
 grep -qE '^\s*linux\s.*rd\.luks\.uuid=' /boot/grub/grub.cfg && echo "grub.cfg has rd.luks.uuid="
 
-step "4/5 Grow btrfs, drop phase 21's leftovers"
+step "4/5 Grow btrfs, drop phase 21's way back"
 btrfs filesystem resize max /
-rm -rf /boot.plain
+mkdir -p /mnt/rootbind
+mountpoint -q /mnt/rootbind || mount --bind / /mnt/rootbind # @ without the ESP over its /boot
+find /mnt/rootbind/boot -mindepth 1 -delete
+umount /mnt/rootbind
+rmdir /mnt/rootbind
+old=$(efibootmgr | sed -n 's/^Boot\([0-9A-F]\{4\}\)\*\{0,1\} gentoo-old\s.*/\1/p')
+[[ -z $old ]] || efibootmgr -q --bootnum "$old" --delete-bootnum
+rm -rf /boot/EFI/gentoo-old
 if [[ -d /efi ]] && ! mountpoint -q /efi; then rmdir /efi; fi
 
 step "5/5 Checks"
@@ -49,6 +58,7 @@ lsblk -o NAME,SIZE,FSTYPE,MOUNTPOINTS /dev/nvme0n1
 cryptsetup status "$root" | grep -E 'type|cipher|keysize|flags'
 cryptsetup luksDump "$p3" | grep -E 'Requirements|Flags|PBKDF|^\s+[0-9]+: luks2$'
 swapon --show
+efibootmgr | grep -E '^BootOrder|gentoo'
 
 cat <<EOF
 
