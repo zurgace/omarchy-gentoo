@@ -1,5 +1,5 @@
---- a/default/hypr/autostart.lua	2026-10-06 16:23:22.005111405 -0400
-+++ b/default/hypr/autostart.lua	2026-10-06 16:23:32.347363128 -0400
+--- a/default/hypr/autostart.lua
++++ b/default/hypr/autostart.lua
 @@ -1,7 +1,9 @@
  hl.on("hyprland.start", function()
 -  -- Slow app launch fix -- set systemd vars before starting session services.

@@ -1,9 +1,10 @@
---- a/shell/plugins/lock/LockView.qml	2026-10-07 06:00:59.276252228 -0400
-+++ b/shell/plugins/lock/LockView.qml	2026-10-07 06:08:13.981436904 -0400
-@@ -1,8 +1,10 @@
+--- a/shell/plugins/lock/LockView.qml
++++ b/shell/plugins/lock/LockView.qml
+@@ -1,9 +1,10 @@
  import QtQuick
 -import QtQuick.Effects
 -import qs.Commons
+-import qs.Commons as Commons
 -import qs.Ui
  
 +// omarchy-gentoo: the lock screen is the login screen's page -- the SDDM theme
@@ -14,7 +15,7 @@
  Item {
    id: root
  
-@@ -16,42 +18,20 @@
+@@ -17,42 +18,20 @@
    property bool loadBackground: true
    property string passwordText: ""
    property bool syncingPasswordText: false
@@ -40,8 +41,8 @@
 -  readonly property bool showPasswordCursor: inputEnabled && !authenticatingPassword && failureMessage.length === 0
    readonly property bool errorState: failureMessage.length > 0
 -  readonly property var inputBorderSpec: errorState
--    ? Border.surfaceSpec("lock", "border-error", Color.lock.borderError, root.outlineThickness, "border-alpha")
--    : Border.surfaceSpec("lock", "border-active", Color.lock.borderActive, root.outlineThickness, "border-alpha")
+-    ? Border.surfaceSpec("lock", "border-error", Commons.Color.lock.borderError, root.outlineThickness, "border-alpha")
+-    : Border.surfaceSpec("lock", "border-active", Commons.Color.lock.borderActive, root.outlineThickness, "border-alpha")
 +  // The entry box holds 21 bullets; fewer when the fingerprint hint is shown.
 +  readonly property int bulletCount: Math.min(authenticatingPassword ? typedLength : passwordInput.text.length,
 +                                              fingerprintConfigured ? 18 : 21)
@@ -63,7 +64,7 @@
    function forcePasswordFocus() {
      passwordInput.forceActiveFocus()
    }
-@@ -67,7 +47,10 @@
+@@ -68,7 +47,10 @@
      syncingPasswordText = false
    }
  
@@ -75,7 +76,7 @@
    onInputEnabledChanged: {
      if (inputEnabled) Qt.callLater(forcePasswordFocus)
    }
-@@ -76,41 +59,9 @@
+@@ -77,41 +59,9 @@
      if (inputEnabled) Qt.callLater(forcePasswordFocus)
    }
  
@@ -91,7 +92,7 @@
 -
    Rectangle {
      anchors.fill: parent
--    color: Color.background
+-    color: Commons.Color.background
 -
 -    Image {
 -      id: wallpaper
@@ -118,7 +119,7 @@
  
      MouseArea {
        anchors.fill: parent
-@@ -119,100 +70,114 @@
+@@ -120,100 +70,114 @@
        onPositionChanged: root.wakeRequested()
      }
  
@@ -128,7 +129,7 @@
 -      height: root.fieldHeight
 +    Column {
        anchors.centerIn: parent
--      color: Color.lock.background
+-      color: Commons.Color.lock.background
 -      borderSpec: root.inputBorderSpec
 -      radius: Style.cornerRadius
 -      clip: true
@@ -151,16 +152,16 @@
 -        echoMode: TextInput.Password
 -        passwordCharacter: "\u25CF"
 -        passwordMaskDelay: 0
--        color: Color.lock.text
--        selectionColor: Color.lock.selection
--        selectedTextColor: Color.lock.text
+-        color: Commons.Color.lock.text
+-        selectionColor: Commons.Color.lock.selection
+-        selectedTextColor: Commons.Color.lock.text
 -        font.family: Style.font.family
 -        font.pixelSize: text.length > 0 ? Math.max(1, Math.floor(root.passwordDotFontSize * root.passwordDotScale)) : root.fieldFontSize
 -        font.letterSpacing: text.length > 0 ? root.passwordDotLetterSpacing * root.passwordDotScale : 0
 -        cursorVisible: activeFocus && root.showPasswordCursor && text.length > 0
 -        cursorDelegate: Rectangle {
 -          width: 2
--          color: Color.lock.text
+-          color: Commons.Color.lock.text
 -          visible: passwordInput.cursorVisible
 -        }
 +      spacing: 40
@@ -219,7 +220,7 @@
 -        anchors.fill: passwordInput
 -        text: root.authenticatingPassword ? "Checking…" : (root.failureMessage.length > 0 ? root.failureMessage : root.placeholderText)
 -        visible: passwordInput.text.length === 0
--        color: root.authenticatingPassword ? Color.lock.text : (root.failureMessage.length > 0 ? Color.lock.textError : Color.lock.placeholder)
+-        color: root.authenticatingPassword ? Commons.Color.lock.text : (root.failureMessage.length > 0 ? Commons.Color.lock.textError : Commons.Color.lock.placeholder)
 -        font.family: Style.font.family
 -        font.pixelSize: root.fieldFontSize
 -        font.italic: !root.authenticatingPassword && root.failureMessage.length > 0
@@ -297,7 +298,7 @@
 -        anchors.verticalCenter: parent.verticalCenter
 -        visible: root.fingerprintConfigured
 -        text: "󰈷"
--        color: Color.lock.placeholder
+-        color: Commons.Color.lock.placeholder
 -        font.family: Style.font.family
 -        font.pixelSize: Math.round(root.fieldFontSize * 1.1)
 -        horizontalAlignment: Text.AlignHCenter

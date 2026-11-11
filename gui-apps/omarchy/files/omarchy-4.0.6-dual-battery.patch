@@ -100,7 +100,7 @@
  }
 --- a/shell/plugins/panels/power/Panel.qml
 +++ b/shell/plugins/panels/power/Panel.qml
-@@ -25,9 +25,27 @@
+@@ -26,9 +26,27 @@
    // icon-sized fraction of the slot the fallback assumes.
    readonly property real openPanelIndicatorWidth: showPercentage && !button.vertical ? button.glyphPaintedWidth : 0
    readonly property bool batteryPresent: {
@@ -129,7 +129,7 @@
  
    function upowerStates() {
      return {
-@@ -48,12 +66,12 @@
+@@ -49,12 +67,12 @@
    }
  
    function batteryIcon() {
@@ -144,7 +144,7 @@
      return Model.modeLabel(device, root.discharging, upowerStates())
    }
  
-@@ -62,15 +80,15 @@
+@@ -63,15 +81,15 @@
    }
  
    readonly property bool fullyCharged: {
@@ -165,7 +165,7 @@
      return Model.chargeThresholdActive(device, root.discharging, upowerStates())
    }
    readonly property bool batteryFull: fullyCharged || (!root.discharging && batteryFraction >= 1)
-@@ -78,13 +96,13 @@
+@@ -79,13 +97,13 @@
  
    // 0..1 charge level, used by the visual progress bar.
    readonly property real batteryFraction: {
@@ -182,7 +182,7 @@
    }
  
    readonly property color batteryFillColor: {
-@@ -129,6 +147,7 @@
+@@ -130,6 +148,7 @@
    readonly property string heroStatusText: {
      if (fullyCharged) return "Fully charged"
      if (rotatingPhrases) return activePhrases[phraseIndex % activePhrases.length]
@@ -190,7 +190,7 @@
      return modeLabel()
    }
  
-@@ -175,7 +194,7 @@
+@@ -176,7 +195,7 @@
    }
  
    IpcHandler {
@@ -199,7 +199,7 @@
  
      function open() { root.open() }
      function close() { root.close() }
-@@ -207,7 +226,7 @@
+@@ -208,7 +227,7 @@
  
    Process {
      id: batteryProc
@@ -208,7 +208,7 @@
      stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.updateKeyValue(text, "battery") }
    }
  
-@@ -346,7 +365,7 @@
+@@ -347,7 +366,7 @@
              spacing: Style.space(2)
  
              Text {
@@ -217,7 +217,7 @@
                color: root.bar.foreground
                font.family: root.bar.fontFamily
                font.pixelSize: Style.font.title
-@@ -446,7 +465,7 @@
+@@ -447,7 +466,7 @@
              }
              InfoPair {
                label: root.chargeThresholdActive ? "Battery state" : (root.discharging ? "Discharging" : "Charging")

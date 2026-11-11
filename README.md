@@ -107,8 +107,11 @@ To move to a new Omarchy release, copy the ebuild to the new version and bring
 its four patches along (the ebuild names them by the release they were made
 for): regenerate the menu patch with `tools/gen-menu-patch.py`, which fails if
 a menu row it hides was renamed, and rebase the autostart, lock-screen and
-dual-battery patches onto the new tree. Then review the release's
-`migrations/` for Arch-only steps.
+dual-battery patches onto the new tree. Then review the release's new
+`migrations/` by hand: nothing here runs them (upstream's `omarchy-update`
+does, and stops at the first that fails, as the many that call pacman would).
+Run the ones that apply as yourself, after the install, and mark each as done
+with `touch ~/.local/state/omarchy/migrations/<name>.sh`.
 
 `tools/root-phase*.sh` are the one-time scripts each change to this laptop was
 installed with (their output is in `tools/logs/`, which git ignores). They are
