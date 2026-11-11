@@ -38,7 +38,7 @@ import time
 import tty
 from pathlib import Path
 
-VERSION = "1.2.1"
+VERSION = "1.2.2"
 
 STATE_DIR = Path(os.environ.get("GENTOO_UPDATE_STATE_DIR") or "/var/lib/gentoo-update")
 RUN_DIR = Path(os.environ.get("GENTOO_UPDATE_RUN_DIR") or "/run/gentoo-update")
@@ -738,6 +738,17 @@ def post_update_steps(updated):
                 info = post_info() or info
         else:
             info_msg("No unneeded packages")
+
+    main_msg("Looking for old kernels...")
+    old = info.get("old_kernels") or {}
+    if old.get("paths"):
+        print(f"  No package owns these any more ({fmt_bytes(old.get('size'))}):")
+        for name in old["names"]:
+            print(f"    Linux {name}")
+        if ask("Remove them from /boot and /lib/modules?", default=True):
+            helper("remove-kernels", old["hash"])
+    else:
+        info_msg("No old kernels")
 
     if info.get("preserved_libs"):
         main_msg("Rebuilding packages that use replaced libraries (@preserved-rebuild)...")

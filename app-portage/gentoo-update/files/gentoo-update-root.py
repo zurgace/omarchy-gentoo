@@ -6,8 +6,8 @@
 
 Syncs and checks for updates, runs the update itself as a background job that
 can be paused and resumed (also across a shutdown), and answers the
-post-update questions: configuration files, depclean, services that need a
-restart, a newly installed kernel.
+post-update questions: configuration files, depclean, old kernels, services
+that need a restart, a newly installed kernel.
 
 The update window runs it through sudo, which asks for the user's password.
 The OpenRC service runs `daemon`, `boot` and `shutdown`. The daemon checks for
@@ -48,7 +48,7 @@ import time
 import traceback
 from pathlib import Path
 
-VERSION = "1.2.1"
+VERSION = "1.2.2"
 
 
 def _path(var, default):
@@ -1620,6 +1620,63 @@ def kernel_info():
     }
 
 
+def owned_paths(paths):
+    """Those of paths that an installed package owns; None if portageq failed."""
+    p = subprocess.run(
+        ["portageq", "owners", str(eroot()), *paths], stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL, text=True, errors="replace", env=child_env(),
+    )
+    if p.returncode not in (0, 1):
+        return None
+    owned, claimed = set(), False
+    for line in p.stdout.splitlines():
+        if line.startswith("\t"):
+            if claimed:
+                owned.add(line[1:])
+        else:
+            claimed = not line.startswith("None of")
+    return owned
+
+
+def old_kernels():
+    """Distribution kernels older than the running one that no package owns any
+    more. depclean unmerges an old gentoo-kernel but leaves installkernel's
+    copies in /boot, and its modules too (they change after the merge, so
+    Portage keeps them). Also installkernel's /boot/*.old copies, made when a
+    kernel is reinstalled at the same version. Only *-dist releases: a kernel
+    built by hand is never owned by a package either."""
+    root = eroot()
+    boot, modules = root / "boot", root / "lib" / "modules"
+    running = os.uname().release
+    releases = {p.name for p in modules.glob("*-dist")}
+    releases |= {p.name[len("vmlinuz-"):] for p in boot.glob("vmlinuz-*-dist")}
+    # Older only: a kernel being merged right now isn't owned yet either.
+    releases = {r for r in releases if version_key(r) < version_key(running)}
+    samples = {}
+    for r in releases:
+        if (modules / r).is_dir():
+            ko = next((modules / r).rglob("*.ko*"), None)
+            if ko:
+                samples[r] = str(ko)
+    owned = owned_paths(sorted(samples.values())) if samples else set()
+    gone = set() if owned is None else {r for r in releases if samples.get(r) not in owned}
+    paths = []
+    for r in sorted(gone, key=version_key):
+        paths += [boot / f"{name}-{r}" for name in ("vmlinuz", "System.map", "config")]
+        paths += [boot / f"initramfs-{r}.img", modules / r]
+    copies = [*boot.glob("*-dist.old"), *boot.glob("initramfs-*-dist.img.old")]
+    paths = sorted({str(p) for p in paths + copies if p.exists() or p.is_symlink()})
+    copied = {re.sub(r"^[^-]+-|(\.img)?\.old$", "", p.name) for p in copies} - gone
+    names = sorted(gone, key=version_key) + [f"{r} (.old copy)" for r in sorted(copied, key=version_key)]
+    size = sum((dir_size(p) or 0) if Path(p).is_dir() else Path(p).lstat().st_size for p in paths)
+    return {
+        "names": names,
+        "paths": paths,
+        "size": size,
+        "hash": hashlib.sha256(" ".join(paths).encode()).hexdigest()[:16],
+    }
+
+
 def config_files():
     s = settings()
     root = eroot()
@@ -1643,6 +1700,7 @@ def cmd_post_info(_args):
         "config_files": config_files(),
         "preserved_libs": preserved_libs(),
         "kernel": kernel_info(),
+        "old_kernels": old_kernels(),
         "services": services_info(),
     }, sys.stdout)
     print()
@@ -1792,6 +1850,30 @@ def cmd_restart_services(args):
     return 1 if rc else 0
 
 
+def cmd_remove_kernels(args):
+    if runner_pid():
+        print("An update is running; remove old kernels after it finishes.")
+        return 1
+    lock = take_lock(wait=True, message="Waiting for a background check to finish...")
+    try:
+        info = old_kernels()
+        if info["hash"] != args.hash or not info["paths"]:
+            print("The list of old kernels changed; look again before removing anything.")
+            return 1
+        for path in map(Path, info["paths"]):
+            print(f" * Removing {path}", flush=True)
+            if path.is_dir() and not path.is_symlink():
+                shutil.rmtree(path)
+            else:
+                path.unlink(missing_ok=True)
+        grub = eroot() / "boot" / "grub" / "grub.cfg"
+        if grub.exists() and shutil.which("grub-mkconfig", path=child_env()["PATH"]):
+            return subprocess.call(["grub-mkconfig", "-o", str(grub)], env=child_env())
+        return 0
+    finally:
+        os.close(lock)
+
+
 def cmd_news_read(_args):
     return subprocess.call(["eselect", "news", "read", "new"], env=child_env())
 
@@ -1816,7 +1898,7 @@ def main(argv):
     for name in ("version", "pause", "resume", "discard", "boot", "shutdown", "daemon", "news-read",
                  "post-info", "depclean-list", "fix-list", "_run"):
         sub.add_parser(name)
-    for name in ("depclean", "restart-services", "fix-apply"):
+    for name in ("depclean", "restart-services", "fix-apply", "remove-kernels"):
         p = sub.add_parser(name)
         p.add_argument("hash")
     args = ap.parse_args(argv)
@@ -1833,7 +1915,7 @@ def main(argv):
         "shutdown": cmd_shutdown, "daemon": cmd_daemon, "news-read": cmd_news_read, "post-info": cmd_post_info,
         "depclean-list": cmd_depclean_list, "depclean": cmd_depclean,
         "fix-list": cmd_fix_list, "fix-apply": cmd_fix_apply,
-        "restart-services": cmd_restart_services, "_run": cmd_run,
+        "restart-services": cmd_restart_services, "remove-kernels": cmd_remove_kernels, "_run": cmd_run,
     }
     return verbs[args.verb](args)
 

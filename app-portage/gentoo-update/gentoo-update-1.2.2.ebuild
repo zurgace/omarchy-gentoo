@@ -100,4 +100,10 @@ pkg_postinst() {
 		elog "the old one until you log out and back in."
 		break
 	done
+	for v in ${REPLACING_VERSIONS}; do
+		ver_test "${v}" -lt 1.2.2 || continue
+		elog "After an update, the update window now offers to remove old"
+		elog "distribution kernels from /boot and /lib/modules (depclean leaves them)."
+		break
+	done
 }
