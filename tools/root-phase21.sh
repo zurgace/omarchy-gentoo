@@ -26,7 +26,6 @@ fi
 
 swap=/dev/disk/by-partuuid/b12dfcf3-6e8c-4256-9731-47e3d2bd71b6
 esp=/dev/disk/by-partuuid/d03c74bc-8aee-4e6b-8e80-cdbaa9b75515
-kver=6.18.63-gentoo-dist
 
 step() {
 	printf '\n\033[1;32m==> %s\033[0m\n' "$*"
@@ -82,14 +81,22 @@ fi
 step "5/6 GRUB onto the ESP's new layout, a new initramfs, grub.cfg"
 grub-install --target=x86_64-efi --efi-directory=/boot --bootloader-id=gentoo
 # dracut itself, not `emerge --config`: installkernel would leave .old copies.
-dracut --force --kver "$kver" "/boot/initramfs-$kver.img"
+# Every installed kernel: GRUB boots the newest, which may not be the running one.
+for image in /boot/vmlinuz-*-dist; do
+	kver=${image#/boot/vmlinuz-}
+	dracut --force --kver "$kver" "/boot/initramfs-$kver.img"
+done
 grub-mkconfig -o /boot/grub/grub.cfg
 
 step "6/6 Check"
 findmnt /boot
 grep -E '/boot|cryptswap' /etc/fstab
-lsinitrd "/boot/initramfs-$kver.img" | grep -E 'usr/bin/cryptsetup$|dm-crypt\.ko'
-grep -E "^\s*linux\s+/vmlinuz-$kver " /boot/grub/grub.cfg # fails unless GRUB loads the kernel from the ESP
+for image in /boot/vmlinuz-*-dist; do
+	kver=${image#/boot/vmlinuz-}
+	echo "initramfs-$kver:"
+	lsinitrd "/boot/initramfs-$kver.img" | grep -E 'usr/bin/cryptsetup$|dm-crypt\.ko'
+done
+grep -E '^\s*linux\s+/vmlinuz-' /boot/grub/grub.cfg # fails unless GRUB loads the kernels from the ESP
 efibootmgr | grep -E '^BootOrder|gentoo' # gentoo first, gentoo-old as the way back
 cryptsetup status cryptswap | grep -E 'type|cipher|keysize'
 
@@ -99,5 +106,5 @@ Phase 21 complete. Reboot now; it should boot as before. Then check:
   findmnt /boot          the ESP (vfat)
   swapon --show          /dev/dm-0, 16G
 If the new boot fails: F12 at the Lenovo logo, pick gentoo-old.
-Next, once the USB sticks are here: phase 20 (backup), then Stage 2.
+Next: Stage 2 from the live USB (live-encrypt.sh on the backup disk).
 EOF
