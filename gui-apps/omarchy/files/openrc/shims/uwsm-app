@@ -10,8 +10,10 @@ terminal=0
 while (($#)); do
 	case $1 in
 	--) shift; break ;;
-	-t) type=${2:-scope}; shift 2 ;;
-	-s | -a | -u | -d) shift 2 ;;
+	# `shift 2 || shift`: an option given last, without its value, must not
+	# leave the loop spinning.
+	-t) type=${2:-scope}; shift 2 || shift ;;
+	-s | -a | -u | -d) shift 2 || shift ;;
 	-T) terminal=1; shift ;;
 	-*) shift ;;
 	*) break ;;

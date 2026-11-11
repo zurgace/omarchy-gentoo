@@ -7,9 +7,11 @@ tag=
 while (($#)); do
 	case $1 in
 	--) shift; break ;;
-	-t | --identifier) tag=$2; shift 2 ;;
+	# `shift 2 || shift`: an option given last, without its value, must not
+	# leave the loop spinning.
+	-t | --identifier) tag=${2:-}; shift 2 || shift ;;
 	--identifier=*) tag=${1#*=}; shift ;;
-	-p | --priority | --stderr-priority) shift 2 ;;
+	-p | --priority | --stderr-priority) shift 2 || shift ;;
 	-*) shift ;;
 	*) break ;;
 	esac

@@ -117,12 +117,15 @@ o.bind("SUPER + SHIFT + F", "File manager", o.launch("thunar"))
 EOF
 fi
 
-# Alacritty stays installed: give it Omarchy's config but keep this user's
-# Shift+Return (ESC CR, as Claude Code's /terminal-setup writes it).
-mkdir -p "$HOME/.config/alacritty"
-cp "$OMARCHY_PATH/config/alacritty/alacritty.toml" "$HOME/.config/alacritty/alacritty.toml"
-sed -i '/key = "Return", mods = "Shift",/c\{ key = "Return", mods = "Shift", chars = "\\u001B\\r" },' \
-	"$HOME/.config/alacritty/alacritty.toml"
+# Alacritty is not part of the lean install; where it is installed, give it
+# Omarchy's config. Both terminals keep this user's Shift+Return (ESC CR, as
+# Claude Code's /terminal-setup writes it).
+if command -v alacritty >/dev/null; then
+	mkdir -p "$HOME/.config/alacritty"
+	cp "$OMARCHY_PATH/config/alacritty/alacritty.toml" "$HOME/.config/alacritty/alacritty.toml"
+	sed -i '/key = "Return", mods = "Shift",/c\{ key = "Return", mods = "Shift", chars = "\\u001B\\r" },' \
+		"$HOME/.config/alacritty/alacritty.toml"
+fi
 sed -i \
 	-e 's|^# Send Shift+Return as CSI-u.*$|# Send Shift+Return as ESC CR, which Claude Code reads as a newline (same as alacritty).|' \
 	-e 's|^\\x1b\[13;2u=Shift+Return$|\\x1b\\x0d=Shift+Return|' \

@@ -9,6 +9,7 @@ Quickshell) on Gentoo with OpenRC and elogind, without systemd.
 | `app-misc/gum-bin` | charmbracelet/gum (upstream binary); Omarchy's TUI prompts need it |
 | `x11-misc/xdg-terminal-exec` | Default-terminal launcher behind Omarchy's `$TERMINAL` |
 | `app-portage/gentoo-update` | Updater in the style of CachyOS's cachy-update: tray icon, guided update in a terminal, and updates that can be paused and resumed, also across a shutdown |
+| `virtual/notification-daemon` | ::gentoo's virtual plus `gui-apps/omarchy` as a provider (its shell is the notification daemon), so libnotify doesn't keep mako installed |
 
 ## OpenRC compatibility layer
 
@@ -102,6 +103,15 @@ reads (Portage runs ebuild code as root, so it must not be user-writable):
     sudo bash tools/sync-to-system.sh
     sudo emerge -1 gui-apps/omarchy
 
-To move to a new Omarchy release, copy the ebuild to the new version, regenerate
-the autostart patch if `default/hypr/autostart.lua` changed, and review the
-release's `migrations/` for Arch-only steps.
+To move to a new Omarchy release, copy the ebuild to the new version and bring
+its four patches along (the ebuild names them by the release they were made
+for): regenerate the menu patch with `tools/gen-menu-patch.py`, which fails if
+a menu row it hides was renamed, and rebase the autostart, lock-screen and
+dual-battery patches onto the new tree. Then review the release's
+`migrations/` for Arch-only steps.
+
+`tools/root-phase*.sh` are the one-time scripts each change to this laptop was
+installed with (their output is in `tools/logs/`, which git ignores). They are
+a record: don't run an old one again, as it would redo that day's cleanup
+against today's system (phase 5 removes every kernel but the running one and
+the fallback of that day).

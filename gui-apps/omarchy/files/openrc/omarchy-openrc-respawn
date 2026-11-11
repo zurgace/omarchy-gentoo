@@ -2,7 +2,7 @@
 # omarchy-openrc-respawn NAME CMD [ARGS...]
 # Keeps CMD running for the life of the Hyprland session, standing in for the
 # Restart= settings of Omarchy's systemd user units. Output goes to
-# ~/.local/state/omarchy/logs/NAME.log. Gives up after 5 exits within a minute.
+# ~/.local/state/omarchy/logs/NAME.log. Gives up on the 6th exit within a minute.
 
 name=${1:?usage: omarchy-openrc-respawn NAME CMD [ARGS...]}
 shift
