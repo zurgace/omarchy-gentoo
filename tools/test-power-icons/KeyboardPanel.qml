@@ -14,6 +14,16 @@ Item {
   property Item focusTarget: null
   property int contentWidth: 0
   property int contentHeight: 0
+  // Omarchy 4.5 popups build their content only while open, from a Component.
+  property Component content: null
+  property bool contentRequested: false
+  readonly property Item loadedContent: contentLoader.item
+  readonly property real loadedContentHeight: contentLoader.item ? contentLoader.item.implicitHeight : 0
+
+  function ensureContent() {
+    if (content) contentRequested = true
+    return contentLoader.item
+  }
 
   function fittedContentWidth(width) { return width }
   function fittedContentHeight(height) { return height }
@@ -31,5 +41,12 @@ Item {
   Rectangle {
     anchors.fill: parent
     color: "#1e1e2e"
+  }
+
+  Loader {
+    id: contentLoader
+    anchors.fill: parent
+    active: !!root.content && (root.open || root.contentRequested)
+    sourceComponent: root.content
   }
 }

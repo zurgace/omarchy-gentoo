@@ -9,7 +9,7 @@
  
  shell_output=false
  power_supply_path="${OMARCHY_POWER_SUPPLY_PATH:-/sys/class/power_supply}"
-@@ -13,13 +13,23 @@
+@@ -13,7 +13,7 @@ case "${1:-}" in
      shell_output=true
      ;;
    *)
@@ -18,8 +18,9 @@
      exit 2
      ;;
  esac
- 
- battery=$(upower -e 2>/dev/null | grep BAT | head -n 1)
+@@ -51,6 +51,18 @@ while read -r candidate; do
+   fi
+ done < <(upower -e 2>/dev/null | grep '/battery_')
  [[ -z $battery ]] && exit 0
 +# omarchy-gentoo: --shell BATn reports that battery alone (the bar's power
 +# widget for it, on a laptop with several). Otherwise several batteries (a
@@ -28,42 +29,39 @@
 +if [[ -n ${2:-} ]]; then
 +  battery=$(upower -e 2>/dev/null | grep -Fx "/org/freedesktop/UPower/devices/battery_$2")
 +  [[ -z $battery ]] && exit 0
++  battery_info=$(upower -i "$battery")
 +elif (( $(upower -e 2>/dev/null | grep -c BAT) > 1 )); then
 +  battery=/org/freedesktop/UPower/devices/DisplayDevice
++  battery_info=$(upower -i "$battery")
 +fi
  
- battery_info=$(upower -i "$battery")
- 
-@@ -47,7 +57,10 @@
- 
+ percentage=$(awk '/percentage/ { print int($2); exit }' <<<"$battery_info")
+ capacity=$(awk '/energy-full:/ { printf "%d", $2; exit }' <<<"$battery_info")
+@@ -74,7 +86,10 @@ read_sysfs_number() {
  # UPower's energy-rate can lag the kernel telemetry by tens of seconds. Use
- # the instantaneous sysfs reading when available so the open panel stays live.
--if [[ -r $battery_path/power_now ]]; then
+ # the instantaneous sysfs reading when there is one so the open panel stays
+ # live; without one, UPower's rate, worked out from the falling charge, stands.
+-if microwatts=$(read_sysfs_number "$battery_path/power_now"); then
 +if [[ -z $native_path ]] && compgen -G "$power_supply_path/BAT*/power_now" >/dev/null; then
 +  # omarchy-gentoo: the display device has no sysfs node; sum the batteries'.
-+  power_rate_raw=$(cat "$power_supply_path"/BAT*/power_now | awk '{ sum += $1 } END { print sum / 1000000 }')
-+elif [[ -r $battery_path/power_now ]]; then
-   power_rate_raw=$(awk -v microwatts="$(<"$battery_path/power_now")" 'BEGIN { print microwatts / 1000000 }')
- elif [[ -r $battery_path/current_now && -r $battery_path/voltage_now ]]; then
-   power_rate_raw=$(awk \
-@@ -107,7 +120,13 @@
-   printf 'size\t%s\n' "${capacity}Wh"
-   printf 'time\t%s\n' "$time_remaining"
++  power_rate_raw=$(cat "$power_supply_path"/BAT*/power_now 2>/dev/null | awk '{ sum += $1 } END { print sum / 1000000 }')
++elif microwatts=$(read_sysfs_number "$battery_path/power_now"); then
+   power_rate_raw=$(awk -v microwatts="$microwatts" 'BEGIN { print microwatts / 1000000 }')
+ elif microamps=$(read_sysfs_number "$battery_path/current_now") && microvolts=$(read_sysfs_number "$battery_path/voltage_now"); then
+   power_rate_raw=$(awk -v microamps="$microamps" -v microvolts="$microvolts" 'BEGIN { print microamps * microvolts / 1000000000000 }')
+@@ -159,6 +174,9 @@ if [[ $shell_output == "true" ]]; then
  
--  cycles=$(cat "$power_supply_path"/BAT*/cycle_count 2>/dev/null | head -1)
-+  # omarchy-gentoo: the reported battery's own count, or every battery's
-+  # (BAT0 first) when they are reported together.
-+  if [[ -n $native_path ]]; then
-+    cycles=$(cat "$battery_path/cycle_count" 2>/dev/null)
-+  else
-+    cycles=$(awk 'NR > 1 { printf " · " } { printf "%s", $1 }' "$power_supply_path"/BAT*/cycle_count 2>/dev/null)
-+  fi
+   cycles=""
+   [[ ! -r $battery_path/cycle_count ]] || cycles=$(<"$battery_path/cycle_count")
++  # omarchy-gentoo: batteries reported together (the display device has no
++  # sysfs node) show every battery's count, BAT0 first.
++  [[ -n $cycles || -n $native_path ]] || cycles=$(awk 'NR > 1 { printf " · " } { printf "%s", $1 }' "$power_supply_path"/BAT*/cycle_count 2>/dev/null)
+   [[ -n $cycles ]] || cycles=$(cat "$power_supply_path"/BAT*/cycle_count 2>/dev/null | head -1)
  
    [[ -n $cycles ]] && printf 'cycles\t%s\n' "$cycles"
- 
 --- a/config/omarchy/shell.json
 +++ b/config/omarchy/shell.json
-@@ -58,6 +58,9 @@
+@@ -64,6 +64,9 @@
          },
          {
            "id": "omarchy.power"
@@ -75,32 +73,32 @@
      }
 --- a/shell/plugins/panels/power/Model.js
 +++ b/shell/plugins/panels/power/Model.js
-@@ -78,6 +78,14 @@
+@@ -78,6 +78,14 @@ function batteryIcon(device, onBattery, states) {
    return defaultIcons[index]
  }
  
 +// omarchy-gentoo: the popup's title when there are several batteries.
-+// shortcut: ThinkPad names (tlp-stat: BAT0 main/internal, BAT1 replaceable);
-+// other laptops with two batteries get the kernel's names.
++// shortcut: ThinkPad names (tlp-stat: BAT0 main/internal, BAT1 replaceable),
++// in English only; other laptops with two batteries get the kernel's names.
 +function batteryName(device) {
 +  var path = device ? String(device.nativePath || "") : ""
 +  return { BAT0: "Internal", BAT1: "Removable" }[path] || path
 +}
 +
- function modeLabel(device, onBattery, states) {
+ function modeLabel(device, onBattery, states, tr) {
+   var t = typeof tr === "function" ? tr : function(key, english) { return english }
    var d = device || {}
-   if (!d.isPresent) return ""
-@@ -99,6 +107,7 @@
+@@ -120,6 +128,7 @@ if (typeof module !== "undefined") {
      batteryFraction: batteryFraction,
      chargeThresholdActive: chargeThresholdActive,
      batteryIcon: batteryIcon,
 +    batteryName: batteryName,
-     modeLabel: modeLabel
-   }
- }
+     modeLabel: modeLabel,
+     profileLabel: profileLabel,
+     localizeReading: localizeReading
 --- a/shell/plugins/panels/power/Panel.qml
 +++ b/shell/plugins/panels/power/Panel.qml
-@@ -26,9 +26,27 @@
+@@ -26,9 +26,27 @@ Panel {
    // icon-sized fraction of the slot the fallback assumes.
    readonly property real openPanelIndicatorWidth: showPercentage && !button.vertical ? button.glyphPaintedWidth : 0
    readonly property bool batteryPresent: {
@@ -129,7 +127,7 @@
  
    function upowerStates() {
      return {
-@@ -49,12 +67,12 @@
+@@ -49,12 +67,12 @@ Panel {
    }
  
    function batteryIcon() {
@@ -141,10 +139,10 @@
    function modeLabel() {
 -    var device = UPower.displayDevice
 +    var device = root.device
-     return Model.modeLabel(device, root.discharging, upowerStates())
+     return Model.modeLabel(device, root.discharging, upowerStates(), Commons.I18n.t)
    }
  
-@@ -63,15 +81,15 @@
+@@ -63,15 +81,15 @@ Panel {
    }
  
    readonly property bool fullyCharged: {
@@ -165,7 +163,7 @@
      return Model.chargeThresholdActive(device, root.discharging, upowerStates())
    }
    readonly property bool batteryFull: fullyCharged || (!root.discharging && batteryFraction >= 1)
-@@ -79,13 +97,13 @@
+@@ -79,13 +97,13 @@ Panel {
  
    // 0..1 charge level, used by the visual progress bar.
    readonly property real batteryFraction: {
@@ -182,24 +180,24 @@
    }
  
    readonly property color batteryFillColor: {
-@@ -130,6 +148,7 @@
+@@ -136,6 +154,7 @@ Panel {
    readonly property string heroStatusText: {
-     if (fullyCharged) return "Fully charged"
+     if (fullyCharged) return Commons.I18n.t("power.fullyCharged")
      if (rotatingPhrases) return activePhrases[phraseIndex % activePhrases.length]
 +    if (root.waiting) return "Idle"
      return modeLabel()
    }
  
-@@ -176,7 +195,7 @@
+@@ -182,7 +201,7 @@ Panel {
    }
  
-   IpcHandler {
+   ShellIpc {
 -    target: "omarchy.power"
 +    target: root.moduleName
  
      function open() { root.open() }
      function close() { root.close() }
-@@ -208,7 +227,7 @@
+@@ -217,7 +236,7 @@ Panel {
  
    Process {
      id: batteryProc
@@ -208,21 +206,21 @@
      stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.updateKeyValue(text, "battery") }
    }
  
-@@ -347,7 +366,7 @@
+@@ -357,7 +376,7 @@ Panel {
              spacing: Style.space(2)
  
              Text {
--              text: "Battery"
-+              text: root.batteries.length > 1 ? Model.batteryName(root.device) + " battery" : "Battery"
+-              text: Commons.I18n.t("power.battery")
++              text: root.batteries.length > 1 ? Model.batteryName(root.device) + " battery" : Commons.I18n.t("power.battery")
+               textFormat: Text.PlainText
                color: root.bar.foreground
                font.family: root.bar.fontFamily
-               font.pixelSize: Style.font.title
-@@ -447,7 +466,7 @@
+@@ -458,7 +477,7 @@ Panel {
              }
              InfoPair {
-               label: root.chargeThresholdActive ? "Battery state" : (root.discharging ? "Discharging" : "Charging")
--              value: root.chargeThresholdActive ? "Holding" : (root.batteryFull ? "-" : (root.batteryInfo.rate || ""))
-+              value: root.chargeThresholdActive ? (root.waiting ? "Idle" : "Holding") : (root.batteryFull ? "-" : (root.batteryInfo.rate || ""))
+               label: root.chargeThresholdActive ? Commons.I18n.t("power.batteryState") : (root.discharging ? Commons.I18n.t("power.discharging") : Commons.I18n.t("power.charging"))
+-              value: root.chargeThresholdActive ? Commons.I18n.t("power.holding") : (root.batteryFull ? "-" : root.reading(root.batteryInfo.rate))
++              value: root.chargeThresholdActive ? (root.waiting ? "Idle" : Commons.I18n.t("power.holding")) : (root.batteryFull ? "-" : root.reading(root.batteryInfo.rate))
              }
            }
          }
@@ -263,12 +261,13 @@
 +}
 --- a/test/shell.d/battery-status-test.sh
 +++ b/test/shell.d/battery-status-test.sh
-@@ -44,6 +44,40 @@
- grep -Fx $'size\t56Wh' <<<"$shell_output" >/dev/null || fail "battery status reports full capacity"
- grep -Fx $'time\t2h 30m' <<<"$shell_output" >/dev/null || fail "battery status reports remaining time"
- 
-+# Two batteries: one at a time when named, otherwise together through
-+# UPower's display device.
+@@ -211,3 +211,39 @@ printf '9000000\n' >"$hold_dir/power/BAT0/power_now"
+ sparse_output=$(OMARCHY_POWER_SUPPLY_PATH="$hold_dir/power" PATH="$hold_dir/bin:$PATH" "$ROOT/bin/omarchy-battery-status")
+ [[ $sparse_output == "Battery 60%  ·  "$' '"9W" ]] || fail "missing readings drop out of the status line" "$sparse_output"
+ pass "battery status leaves out readings it doesn't have"
++
++# omarchy-gentoo: two batteries, one at a time when named, otherwise together
++# through UPower's display device.
 +mkdir -p "$tmp_dir/bin2" "$tmp_dir/power2/BAT0" "$tmp_dir/power2/BAT1"
 +printf '4000000\n' >"$tmp_dir/power2/BAT0/power_now"
 +printf '500000\n' >"$tmp_dir/power2/BAT1/power_now"
@@ -283,10 +282,12 @@
 +fi
 +
 +case "$1 $2" in
++  "-i /org/freedesktop/UPower/devices/battery_BAT0")
++    printf '  native-path:          BAT0\n  power supply:         yes\n  state:                discharging\n  energy-full:          18.4 Wh\n  percentage:           70%%\n' ;;
 +  "-i /org/freedesktop/UPower/devices/battery_BAT1")
-+    printf '  native-path:          BAT1\n  state:                pending-charge\n  energy-full:          57.1 Wh\n  percentage:           79%%\n' ;;
++    printf '  native-path:          BAT1\n  power supply:         yes\n  state:                pending-charge\n  energy-full:          57.1 Wh\n  percentage:           79%%\n' ;;
 +  "-i /org/freedesktop/UPower/devices/DisplayDevice")
-+    printf '  state:                discharging\n  energy-full:          75.5 Wh\n  time to empty:        12.9 hours\n  percentage:           74.8%%\n' ;;
++    printf '  power supply:         yes\n  state:                discharging\n  energy-full:          75.5 Wh\n  time to empty:        12.9 hours\n  percentage:           74.8%%\n' ;;
 +  *) exit 1 ;;
 +esac
 +STUB
@@ -300,13 +301,9 @@
 +[[ $shell_output == $'percentage\t74%\nstate\tdischarging\nrate\t4.5W\nsize\t75Wh\ntime\t12h 54m\ncycles\t34 · 8' ]] ||
 +  fail "battery status reports two batteries together" "$shell_output"
 +pass "battery status reports two batteries one at a time or together"
-+
- if matches=$(rg -n 'omarchy-battery-(capacity|remaining|remaining-time)' "$ROOT/bin" "$ROOT/test" "$ROOT/shell" "$ROOT/docs"); then
-   fail "battery status owns capacity and remaining calculations" "$matches"
- fi
 --- a/test/shell.d/power-test.sh
 +++ b/test/shell.d/power-test.sh
-@@ -31,6 +31,7 @@
+@@ -33,6 +33,7 @@ assertEqual(power.localizeReading(undefined), '', 'power reads a missing battery
  assertEqual(power.modeLabel({ isPresent: true, percentage: 0.5, state: states.Discharging }, true, states), 'On battery', 'power labels battery mode')
  assertEqual(power.modeLabel({ isPresent: true, percentage: 0.5, state: states.Discharging }, false, states), 'Charging', 'power treats external power as newer than stale discharging state')
  assert(power.batteryIcon({ isPresent: true, percentage: 0.4, state: states.Charging }, false, states).length > 0, 'power maps battery icons')

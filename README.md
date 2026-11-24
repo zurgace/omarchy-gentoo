@@ -31,11 +31,28 @@ Quickshell) on Gentoo with OpenRC and elogind, without systemd.
 
 - `files/omarchy-*-gentoo-menu.patch` (from `tools/gen-menu-patch.py`) hides
   Arch-only menu rows; `files/openrc/replace/` swaps in Gentoo versions of the
-  update and package scripts.
+  update and package scripts, and Omarchy 4.0's grim + slurp screenshot script
+  (4.5's needs Omasnap, which pulls in Qt and Tesseract).
+- Lean (this laptop has 16 GB): `files/omarchy-*-lean.patch` and the ebuild
+  leave out the 4.5 pieces that would stay in memory all session. The dock is
+  off (`"disabledPlugins": ["omarchy.dock"]` in `shell.json`; delete that entry
+  to bring it back), and with it Super+M (minimized windows wait for the dock);
+  Super+Alt+Space and Apps open the app list instead of the dock's grid. The
+  default bar has no Elsewhen clock (it can still be added). The keyboard
+  widget doesn't start the Python watcher for Fcitx input methods, Super+I and
+  Ctrl+Space (Fcitx) are unbound, the herdr server isn't started, and the theme
+  intro videos (which need owe, the video wallpaper engine) aren't installed.
+- System settings from 4.5 that cost no memory: `/etc/sysctl.d/99-omarchy-sysctl.conf`
+  (BBR + fq, reclaim and writeback tuning; its zram swappiness is commented out,
+  so the machine's own setting stays in charge), `90-omarchy-arp.conf`, the
+  kyber I/O scheduler (udev), NetworkManager's connectivity check for captive
+  portals (`/etc/NetworkManager/conf.d/omarchy-connectivity.conf`, which asks
+  ping.omacom.io), and the `omarchy:shift_caps_compose` XKB option in `/etc/xkb`.
 - Login and lock screens: the SDDM theme shows GENTOO in Omarchy's lettering
   (`files/gentoo-wordmark.png`, from `tools/gen-gentoo-wordmark.py`), and
   `files/omarchy-*-sddm-style-lock.patch` makes the lock screen draw the same
-  page with the theme's images. `tools/test-lock-view.sh` checks and renders the
+  page with the theme's images (so it doesn't keep the wallpaper decoded either).
+  `tools/test-lock-view.sh` checks and renders the
   installed lock screen without locking the session.
 - `files/omarchy-*-dual-battery.patch`, for the T480's two batteries: each gets
   its own bar widget, with its own icon, open mark and popup: `omarchy.power`
@@ -104,10 +121,16 @@ reads (Portage runs ebuild code as root, so it must not be user-writable):
     sudo emerge -1 gui-apps/omarchy
 
 To move to a new Omarchy release, copy the ebuild to the new version and bring
-its four patches along (the ebuild names them by the release they were made
+its five patches along (the ebuild names them by the release they were made
 for): regenerate the menu patch with `tools/gen-menu-patch.py`, which fails if
-a menu row it hides was renamed, and rebase the autostart, lock-screen and
-dual-battery patches onto the new tree. Then review the release's new
+a menu row it hides was renamed, and rebase the autostart, lock-screen,
+dual-battery and lean patches onto the new tree. Run upstream's own tests
+(`test/shell.d`) against the installed image (`ebuild ... install`, with
+`test/` and `etc/` copied in), since `src_prepare` changes files too. They
+then differ from a pristine tree only where this port means to: `menu-test`
+(the hidden dock and crash-capture rows), `i18n-test` (the lock strings the
+Gentoo lock page doesn't show), `lock-poster-test` (no wallpaper on the lock
+page) and `hyprland-jis-bindings-test` (no Fcitx Ctrl+Space). Then review the release's new
 `migrations/` by hand: nothing here runs them (upstream's `omarchy-update`
 does, and stops at the first that fails, as the many that call pacman would).
 Run the ones that apply as yourself, after the install, and mark each as done

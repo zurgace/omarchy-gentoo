@@ -15,7 +15,7 @@
  Item {
    id: root
  
-@@ -17,42 +18,20 @@
+@@ -19,30 +20,14 @@ Item {
    property bool loadBackground: true
    property string passwordText: ""
    property bool syncingPasswordText: false
@@ -23,7 +23,7 @@
 +  // keeps its bullets up while PAM checks it, as on the login screen.
 +  property int typedLength: 0
  
--  readonly property string placeholderText: "Enter Password"
+-  readonly property string placeholderText: Commons.I18n.t("lock.enterPassword")
 -  readonly property int fieldWidth: 381
 -  readonly property int fieldHeight: 67
 -  readonly property int outlineThickness: 3
@@ -43,43 +43,74 @@
 -  readonly property var inputBorderSpec: errorState
 -    ? Border.surfaceSpec("lock", "border-error", Commons.Color.lock.borderError, root.outlineThickness, "border-alpha")
 -    : Border.surfaceSpec("lock", "border-active", Commons.Color.lock.borderActive, root.outlineThickness, "border-alpha")
+-
+-  // A video wallpaper shows its still poster: nothing plays behind the lock.
+-  readonly property bool video: Util.isVideoPath(root.backgroundPath)
 +  // The entry box holds 21 bullets; fewer when the fingerprint hint is shown.
 +  readonly property int bulletCount: Math.min(authenticatingPassword ? typedLength : passwordInput.text.length,
 +                                              fingerprintConfigured ? 18 : 21)
  
    signal submitPassword(string password)
    signal passwordTextEdited(string password)
-   signal clearFailureRequested()
-   signal wakeRequested()
- 
--  // Cache-busts the lock background by appending `?v=`. Adding a query
--  // string keeps Image's loader happy while forcing it to reload when the
--  // user picks a new background mid-session.
--  function fileUrl(path) {
--    if (!path) return ""
--    var encoded = String(path).split("/").map(encodeURIComponent).join("/")
--    return "file://" + encoded + "?v=" + backgroundVersion
--  }
--
-   function forcePasswordFocus() {
+@@ -53,18 +38,23 @@ Item {
      passwordInput.forceActiveFocus()
    }
-@@ -68,7 +47,10 @@
+ 
+-  function clearPassword() {
+-    passwordTextEdited("")
+-  }
+-
+-  // Waking a DPMS-blanked display can stall the compositor for seconds while
+-  // the monitor modesets, so the wake key's release arrives late and client-side
+-  // key repeat floods the field with that character. A held key has no business
+-  // typing a password; only holding Backspace/Delete to clear stays useful.
++  // Waking a blanked display can stall the compositor while the monitor
++  // modesets, so the wake key's release arrives late and key repeat floods the
++  // field with that character. Only holding Backspace/Delete stays useful.
+   function dropsAutoRepeat(key) {
+     return key !== Qt.Key_Backspace && key !== Qt.Key_Delete
+   }
+ 
++  // The field loses focus while a password is checked (it is disabled then),
++  // and a VT switch takes the keyboard away; give the focus back afterwards.
++  function restorePasswordFocus() {
++    if (inputEnabled && passwordInput.enabled && !passwordInput.activeFocus) forcePasswordFocus()
++  }
++
++  function clearPassword() {
++    passwordTextEdited("")
++  }
++
+   function syncPasswordText() {
+     if (passwordInput.text === passwordText) return
+     syncingPasswordText = true
+@@ -72,65 +62,22 @@ Item {
      syncingPasswordText = false
    }
  
--  onPasswordTextChanged: syncPasswordText()
+-  // The field loses focus while a password is checked (it is disabled then),
+-  // and forcing focus onto it would not stick until the check ends.
+-  function restorePasswordFocus() {
+-    if (inputEnabled && passwordInput.enabled && !passwordInput.activeFocus) forcePasswordFocus()
 +  onPasswordTextChanged: {
 +    if (passwordText.length > 0) typedLength = passwordText.length
 +    syncPasswordText()
-+  }
+   }
+-
+-  onPasswordTextChanged: syncPasswordText()
    onInputEnabledChanged: {
      if (inputEnabled) Qt.callLater(forcePasswordFocus)
    }
-@@ -77,41 +59,9 @@
+-
+-  // A VT switch, which the NVIDIA driver forces around every suspend, takes the
+-  // keyboard away and Qt drops the field's focus with it. Nothing gives it back
+-  // when the keyboard returns, so typing went nowhere until the field was clicked.
+-  Window.onActiveFocusItemChanged: Qt.callLater(restorePasswordFocus)
+   Component.onCompleted: {
+     syncPasswordText()
      if (inputEnabled) Qt.callLater(forcePasswordFocus)
    }
- 
+-
 -  // Measures the masked password at full size; passwordDotScale compares this
 -  // against the field width to decide how far the dots must shrink to fit.
 -  TextMetrics {
@@ -89,27 +120,32 @@
 -    font.letterSpacing: root.passwordDotLetterSpacing
 -    text: "●".repeat(passwordInput.text.length)
 -  }
--
++  Window.onActiveFocusItemChanged: Qt.callLater(restorePasswordFocus)
+ 
    Rectangle {
      anchors.fill: parent
 -    color: Commons.Color.background
 -
--    Image {
+-    BackgroundMedia {
 -      id: wallpaper
+-      objectName: "lockWallpaper"
 -      anchors.fill: parent
--      source: root.loadBackground ? root.fileUrl(root.backgroundPath) : ""
--      fillMode: Image.PreserveAspectCrop
--      asynchronous: true
--      cache: false
--      sourceSize.width: width
--      sourceSize.height: height
+-      path: root.loadBackground ? (root.video ? root.videoPosterPath : root.backgroundPath) : ""
+-      version: root.backgroundVersion
+-      // Decode only once sized, at the lock's own size: an unsized first
+-      // request decoded the file at its native resolution, then again once
+-      // sized. That size is what the lock service keeps decoded ahead of the
+-      // lock, so the first frame has the wallpaper.
+-      cached: true
+-      constrainDecode: true
+-      decodeSize: Qt.size(width, height)
 -    }
 -
 -    MultiEffect {
 -      anchors.fill: wallpaper
 -      source: wallpaper
 -      autoPaddingEnabled: false
--      blurEnabled: root.loadBackground && wallpaper.status === Image.Ready
+-      blurEnabled: root.loadBackground && wallpaper.ready
 -      blur: 1.0
 -      blurMax: 128
 -      blurMultiplier: 1.25
@@ -119,7 +155,7 @@
  
      MouseArea {
        anchors.fill: parent
-@@ -120,100 +70,114 @@
+@@ -139,126 +86,120 @@ Item {
        onPositionChanged: root.wakeRequested()
      }
  
@@ -133,7 +169,17 @@
 -      borderSpec: root.inputBorderSpec
 -      radius: Style.cornerRadius
 -      clip: true
--
++      spacing: 40
++
++      Image {
++        objectName: "wordmark"
++        source: Qt.resolvedUrl("assets/logo.png")
++        width: Math.min(sourceSize.width, root.width * 0.8)
++        height: sourceSize.width > 0 ? Math.round(width * sourceSize.height / sourceSize.width) : 0
++        fillMode: Image.PreserveAspectFit
++        anchors.horizontalCenter: parent.horizontalCenter
++      }
+ 
 -      TextInput {
 -        id: passwordInput
 -        anchors.fill: parent
@@ -164,7 +210,9 @@
 -          color: Commons.Color.lock.text
 -          visible: passwordInput.cursorVisible
 -        }
-+      spacing: 40
++      Row {
++        anchors.horizontalCenter: parent.horizontalCenter
++        spacing: 15
  
 -        onTextChanged: {
 -          if (!root.syncingPasswordText) root.passwordTextEdited(text)
@@ -172,24 +220,6 @@
 -            root.wakeRequested()
 -          }
 -          if (text.length > 0 && root.failureMessage.length > 0) root.clearFailureRequested()
--        }
-+      Image {
-+        objectName: "wordmark"
-+        source: Qt.resolvedUrl("assets/logo.png")
-+        width: Math.min(sourceSize.width, root.width * 0.8)
-+        height: sourceSize.width > 0 ? Math.round(width * sourceSize.height / sourceSize.width) : 0
-+        fillMode: Image.PreserveAspectFit
-+        anchors.horizontalCenter: parent.horizontalCenter
-+      }
- 
--        onAccepted: {
--          var submitted = root.passwordText
--          root.passwordTextEdited("")
--          if (submitted.length > 0) root.submitPassword(submitted)
-+      Row {
-+        anchors.horizontalCenter: parent.horizontalCenter
-+        spacing: 15
-+
 +        Image {
 +          source: Qt.resolvedUrl(root.errorState ? "assets/lock-failed.png" : "assets/lock.png")
 +          width: 34
@@ -198,36 +228,29 @@
 +          anchors.verticalCenter: parent.verticalCenter
          }
  
--        Keys.onPressed: function(event) {
--          root.wakeRequested()
--          if (event.key === Qt.Key_Escape || (event.modifiers & Qt.ControlModifier && event.key === Qt.Key_U)) {
--            root.passwordTextEdited("")
--            event.accepted = true
+-        onAccepted: {
+-          var submitted = root.passwordText
+-          root.passwordTextEdited("")
+-          if (submitted.length > 0) root.submitPassword(submitted)
+-        }
 +        Item {
 +          width: entry.width
 +          height: entry.height
-+
+ 
+-        Keys.onPressed: function(event) {
+-          root.wakeRequested()
+-          if (event.isAutoRepeat && root.dropsAutoRepeat(event.key)) {
+-            event.accepted = true
+-            return
 +          Image {
 +            id: entry
 +            source: Qt.resolvedUrl(root.errorState ? "assets/entry-failed.png" : "assets/entry.png")
 +            anchors.centerIn: parent
            }
--        }
--      }
- 
--      Text {
--        textFormat: Text.PlainText
--        anchors.fill: passwordInput
--        text: root.authenticatingPassword ? "Checking…" : (root.failureMessage.length > 0 ? root.failureMessage : root.placeholderText)
--        visible: passwordInput.text.length === 0
--        color: root.authenticatingPassword ? Commons.Color.lock.text : (root.failureMessage.length > 0 ? Commons.Color.lock.textError : Commons.Color.lock.placeholder)
--        font.family: Style.font.family
--        font.pixelSize: root.fieldFontSize
--        font.italic: !root.authenticatingPassword && root.failureMessage.length > 0
--        horizontalAlignment: Text.AlignHCenter
--        verticalAlignment: Text.AlignVCenter
--        elide: Text.ElideRight
--      }
+-          if (event.key === Qt.Key_Escape || (event.modifiers & Qt.ControlModifier && event.key === Qt.Key_U)) {
+-            root.passwordTextEdited("")
+-            event.accepted = true
++
 +          Row {
 +            anchors.left: parent.left
 +            anchors.leftMargin: 20
@@ -244,8 +267,23 @@
 +                height: 7
 +              }
 +            }
-+          }
-+
+           }
+-        }
+-      }
+ 
+-      Text {
+-        textFormat: Text.PlainText
+-        anchors.fill: passwordInput
+-        text: root.authenticatingPassword ? Commons.I18n.t("lock.checking") : (root.failureMessage.length > 0 ? root.failureMessage : root.placeholderText)
+-        visible: passwordInput.text.length === 0
+-        color: root.authenticatingPassword ? Commons.Color.lock.text : (root.failureMessage.length > 0 ? Commons.Color.lock.textError : Commons.Color.lock.placeholder)
+-        font.family: Style.font.family
+-        font.pixelSize: root.fieldFontSize
+-        font.italic: !root.authenticatingPassword && root.failureMessage.length > 0
+-        horizontalAlignment: Text.AlignHCenter
+-        verticalAlignment: Text.AlignVCenter
+-        elide: Text.ElideRight
+-      }
 +          TextInput {
 +            id: passwordInput
 +            anchors.fill: parent
@@ -279,6 +317,10 @@
 +            }
 +
 +            Keys.onPressed: function(event) {
++              if (event.isAutoRepeat && root.dropsAutoRepeat(event.key)) {
++                event.accepted = true
++                return
++              }
 +              root.wakeRequested()
 +              if (event.key === Qt.Key_Escape || (event.modifiers & Qt.ControlModifier && event.key === Qt.Key_U)) {
 +                root.passwordTextEdited("")
@@ -290,15 +332,18 @@
 -      // Fingerprint hint pinned inside the field's right edge when a sensor is
 -      // enrolled, so the user knows they can touch to unlock instead of typing.
 -      // Matches hyprlock, which draws its fingerprint icon in the same spot.
+-      // A reader the shell cannot reach crosses out rather than disappears, so
+-      // it stops inviting touches that can never unlock.
 -      Text {
 -        id: fingerprintIcon
 -        objectName: "fingerprintIndicator"
+-        textFormat: Text.PlainText
 -        anchors.right: parent.right
 -        anchors.rightMargin: inputField.borderRight + 18
 -        anchors.verticalCenter: parent.verticalCenter
 -        visible: root.fingerprintConfigured
--        text: "󰈷"
--        color: Commons.Color.lock.placeholder
+-        text: root.fingerprintUnavailable ? "󰺱" : "󰈷"
+-        color: root.fingerprintUnavailable ? Commons.Color.lock.textError : Commons.Color.lock.placeholder
 -        font.family: Style.font.family
 -        font.pixelSize: Math.round(root.fieldFontSize * 1.1)
 -        horizontalAlignment: Text.AlignHCenter
@@ -311,12 +356,68 @@
 +            anchors.rightMargin: 16
 +            anchors.verticalCenter: parent.verticalCenter
 +            visible: root.fingerprintConfigured
-+            text: "󰈷"
-+            color: root.errorState ? "#f7768e" : "#c0caf5"
++            // Crossed out when the shell can't reach the reader.
++            text: root.fingerprintUnavailable ? "󰺱" : "󰈷"
++            color: root.errorState || root.fingerprintUnavailable ? "#f7768e" : "#c0caf5"
 +            font.family: "JetBrainsMono Nerd Font"
 +            font.pixelSize: 22
 +          }
 +        }
        }
      }
+-
+-    // The crossed-out icon has no meaning to a user who has never seen it — it
+-    // is not intuitive that it signals a broken reader — so the words carry the
+-    // explanation and the icon only reinforces it.
+-    Text {
+-      objectName: "fingerprintUnavailableNotice"
+-      textFormat: Text.PlainText
+-      anchors.top: inputField.bottom
+-      anchors.topMargin: 18
+-      anchors.horizontalCenter: inputField.horizontalCenter
+-      visible: root.fingerprintConfigured && root.fingerprintUnavailable
+-      text: Commons.I18n.t("lock.fingerprintUnavailable")
+-      color: Commons.Color.lock.textError
+-      font.family: Style.font.family
+-      font.pixelSize: Style.font.heading
+-      font.italic: true
+-      horizontalAlignment: Text.AlignHCenter
+-    }
    }
+ }
+--- a/shell/plugins/lock/Service.qml
++++ b/shell/plugins/lock/Service.qml
+@@ -604,31 +604,8 @@ Item {
+     }
+   }
+ 
+-  // The lock only starts decoding its wallpaper once locked, and a machine
+-  // suspending right after locking froze that decode partway: waking showed
+-  // the password field on a bare background, then the wallpaper popped in.
+-  // Keep each screen's lock wallpaper decoded in the image cache ahead of
+-  // time, as the lock view requests it (same URL, the screen's logical size,
+-  // PreserveAspectCrop), so the lock draws it on its first frame.
+-  readonly property string lockWallpaperPath: videoBackground ? videoPosterPath : backgroundPath
+-  readonly property string lockWallpaperUrl: lockWallpaperPath && !Util.isVideoPath(lockWallpaperPath)
+-    ? Util.fileUrl(lockWallpaperPath) + (backgroundVersion ? "?v=" + backgroundVersion : "")
+-    : ""
+-
+-  Variants {
+-    model: Quickshell.screens
+-
+-    Image {
+-      required property var modelData
+-      visible: false
+-      source: root.lockWallpaperUrl
+-      sourceSize.width: modelData.width
+-      sourceSize.height: modelData.height
+-      fillMode: Image.PreserveAspectCrop
+-      asynchronous: true
+-      cache: true
+-    }
+-  }
++  // omarchy-gentoo: the lock page draws no wallpaper (LockView.qml), so it
++  // isn't kept decoded ahead of the lock, one screen-sized image per screen.
+ 
+   Timer {
+     id: fingerprintRetryTimer

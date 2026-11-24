@@ -1,0 +1,81 @@
+--- a/config/omarchy/shell.json
++++ b/config/omarchy/shell.json
+@@ -30,9 +30,6 @@
+         }
+       ],
+       "centerEnd": [
+-        {
+-          "id": "omarchy.elsewhen"
+-        },
+         {
+           "id": "omarchy.weather"
+         },
+@@ -83,5 +80,8 @@
+       "YouTube"
+     ]
+   },
++  "disabledPlugins": [
++    "omarchy.dock"
++  ],
+   "plugins": []
+ }
+--- a/default/hypr/autostart.lua
++++ b/default/hypr/autostart.lua
+@@ -19,11 +19,6 @@ hl.on("hyprland.start", function()
+   hl.exec_cmd(o.launch("omarchy-hyprland-monitor-watch"))
+   hl.exec_cmd(o.launch("udiskie --automount --no-notify --no-tray"))
+ 
+-  -- Start the herdr server inside the graphical session so its panes inherit
+-  -- WAYLAND_DISPLAY. Otherwise the first SSH login from a remote herdr starts
+-  -- it with a tty environment, and agents in its panes can't read the clipboard.
+-  hl.exec_cmd(o.launch("herdr server"))
+-
+   -- Run post-boot hooks after startup config has loaded.
+   hl.exec_cmd("sleep 2 && omarchy-hook post-boot")
+ end)
+--- a/default/hypr/bindings/tiling.lua
++++ b/default/hypr/bindings/tiling.lua
+@@ -30,7 +30,6 @@ end
+ o.bind("SUPER + S", "Toggle scratchpad", hl.dsp.workspace.toggle_special("scratchpad"))
+ o.bind("SUPER + ALT + S", "Move window to scratchpad", hl.dsp.window.move({ workspace = "special:scratchpad", follow = false }))
+ o.bind("SUPER + grave", "Toggle Quake console", hl.dsp.workspace.toggle_special("qconsole"))
+-o.bind("SUPER + M", "Minimize window to the dock", "omarchy-hyprland-window-minimize")
+ o.bind("SUPER + SHIFT + grave", "Move window to Quake console", hl.dsp.window.move({ workspace = "special:qconsole", follow = false }))
+ 
+ o.bind("SUPER + TAB", "Next workspace", hl.dsp.focus({ workspace = "m+1" }))
+--- a/default/hypr/bindings/utilities.lua
++++ b/default/hypr/bindings/utilities.lua
+@@ -1,5 +1,5 @@
+ o.bind("SUPER + SPACE", "Omarchy menu", { menu = "root" })
+-o.bind("SUPER + ALT + SPACE", "Apps", "omarchy-shell omarchy.dock apps")
++o.bind("SUPER + ALT + SPACE", "Apps", { menu = "apps" })
+ o.bind("SUPER + CTRL + E", "Emojis", { panel = "omarchy.emojis" })
+ o.bind("SUPER + CTRL + C", "Capture menu", { menu = "capture" })
+ o.bind("SUPER + CTRL + O", "Toggle menu", { menu = "toggle" })
+--- a/shell/plugins/background/Background.qml
++++ b/shell/plugins/background/Background.qml
+@@ -199,7 +199,10 @@ Item {
+   function probeNextSize() {
+     if (sizeProbe.running || sizeQueue.length === 0) return
+     sizeProbe.path = sizeQueue[0]
+-    sizeProbe.command = ["magick", "identify", "-ping", "-format", "%w %h", sizeProbe.path]
++    // omarchy-gentoo: ffprobe (ffmpeg) reads the size; ImageMagick isn't installed, and
++    // a probe that can't start never reports back, leaving the wallpaper undrawn.
++    sizeProbe.command = ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
++      "stream=width,height", "-of", "csv=s=\\ :p=0", sizeProbe.path]
+     sizeProbe.running = true
+   }
+ 
+--- a/shell/plugins/bar/widgets/KeyboardLayout.qml
++++ b/shell/plugins/bar/widgets/KeyboardLayout.qml
+@@ -46,7 +46,9 @@ BarWidget {
+     briefsProc.running = true
+   }
+   readonly property string layoutLabel: KeyboardLayoutModel.shortLabel(layoutFull, layoutBriefs)
+-  readonly property var inputState: InputMethodState.state
++  // omarchy-gentoo: no input methods (Fcitx), so no InputMethodState: it keeps
++  // a Python watcher (indicator.py) running for as long as the shell runs.
++  readonly property var inputState: ({})
+   readonly property bool multipleInputs: (inputState.methods || []).length > 1
+   readonly property string inputLabel: KeyboardLayoutModel.inputLabel(inputState, layoutLabel)
+ 

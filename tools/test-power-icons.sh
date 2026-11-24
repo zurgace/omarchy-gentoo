@@ -19,8 +19,10 @@ cp -a "$shell_dir" "$out/shell"
 cp "$here/test-power-icons/shell.qml" "$out/shell/test-power-icons.qml"
 cp "$here/test-power-icons/KeyboardPanel.qml" "$out/shell/Ui/KeyboardPanel.qml"
 mkdir -p "$out/home"
-# The popup runs omarchy-battery-status: take the one beside the shell.
+# The popup runs omarchy-battery-status: take the one beside the shell, and the
+# translations (Omarchy 4.5) from the same tree.
 PATH="$(cd "$shell_dir/../bin" && pwd):$PATH" \
+OMARCHY_PATH="$(cd "$shell_dir/.." && pwd)" \
 OUT_DIR="$out" \
 HOME="$out/home" \
 XDG_CONFIG_HOME="$out/home/.config" \
