@@ -135,8 +135,10 @@ The following packages are causing rebuilds:
     (gui-apps/quickshell-0.3.2:0/0::guru, ebuild scheduled for merge)
 """
 assert root.skipped_updates(SKIPPED) == [
-    {"package": "media-libs/harfbuzz:0", "use": ["abi_x86_32"], "by": ["media-libs/freetype", "x11-libs/pango"]},
-    {"package": "media-libs/opus:0", "use": ["abi_x86_32"], "by": ["media-libs/libsndfile"]},
+    {"package": "media-libs/harfbuzz:0", "kind": "conflict", "use": ["abi_x86_32"],
+     "by": ["media-libs/freetype", "x11-libs/pango"], "missing": []},
+    {"package": "media-libs/opus:0", "kind": "conflict", "use": ["abi_x86_32"],
+     "by": ["media-libs/libsndfile"], "missing": []},
 ], root.skipped_updates(SKIPPED)
 assert root.skipped_updates(SKIPPED.split("WARNING")[0] + SKIPPED.split("The following")[1]) == []
 # a slot conflict, not a flag: still listed, with no flags to name
@@ -159,13 +161,20 @@ assert user.skipped_text(root.skipped_updates(SLOT_ONLY))[1] == \
 
 # The update logs this laptop has kept: every @world run from 2026-10-22 until
 # package.use covers the 32-bit libraries printed the warning, and only abi_x86_32 was missing.
+# The 2026-12-09 run skipped omarchy instead, over gui-apps/foot's move to
+# gui-terms/foot (see test-gentoo-update-skipped.py).
 logs = sorted(Path("/var/log/gentoo-update").glob("2*-world.log"))
 for log in logs:
     data = log.read_text(errors="replace")
     found = root.skipped_updates(data)
-    assert bool(found) == ("skipped due to a dependency conflict" in data), log
+    assert bool(found) == ("skipped due to a dependency conflict" in data
+                           or "skipped due to unsatisfied dependencies" in data), log
     for s in found:
-        assert root.SLOT_ATOM.match(s["package"]) and s["by"] and s["use"] == ["abi_x86_32"], (log, s)
+        assert root.SLOT_ATOM.match(s["package"]), (log, s)
+        if s["kind"] == "conflict":
+            assert s["by"] and s["use"] == ["abi_x86_32"], (log, s)
+        else:
+            assert s["missing"] and not s["use"], (log, s)
 print(f"ok: skipped updates, {len(logs)} update logs "
       f"({sum('skipped due to' in x.read_text(errors='replace') for x in logs)} with the warning)")
 

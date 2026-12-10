@@ -25,7 +25,7 @@ RDEPEND="
 	')
 	app-admin/eselect
 	app-admin/sudo
-	gui-apps/foot
+	gui-terms/foot
 	sys-apps/openrc
 "
 

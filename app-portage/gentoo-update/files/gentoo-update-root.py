@@ -48,7 +48,7 @@ import time
 import traceback
 from pathlib import Path
 
-VERSION = "1.2.2"
+VERSION = "1.2.3"
 
 
 def _path(var, default):
@@ -430,19 +430,51 @@ def build_flags(line):
 
 
 def skipped_updates(text):
-    """emerge's "One or more updates/rebuilds have been skipped due to a
-    dependency conflict" list: per package, the flags that the installed
-    packages needing it ask for and its new build doesn't have, and those
-    packages. emerge still exits 0 when it leaves these out."""
-    found, cur, new, block = {}, None, set(), False
+    """The updates emerge leaves out and still exits 0, from two lists:
+    - "One or more updates/rebuilds have been skipped due to a dependency
+      conflict" (kind "conflict"): per package, the flags that the installed
+      packages needing it ask for and its new build doesn't have, and those
+      packages.
+    - "The following update has been skipped due to unsatisfied dependencies"
+      (kind "unsatisfied"): one heading per package, its reasons right below
+      it; "missing" = the atoms no repository can satisfy, e.g. a dependency
+      Gentoo renamed under an overlay's ebuild. emerge then usually drops the
+      rest of the update too. Packages whose dependency backtracking masked
+      come after a two-line "The following update(s) have been skipped due to
+      unsatisfied dependencies / triggered by backtracking:" heading, as a bare
+      list with no reasons ("missing" stays empty). Portage: depgraph.py,
+      _show_missed_update_unsatisfied_dep()."""
+    found, cur, new, kind, block = {}, None, set(), None, False
+    missing = None  # the atom of the last "there are no ebuilds ... to satisfy" line
     for line in text.splitlines():
         line = re.sub(r"\x1b\[[0-9;]*m", "", line)
         if "have been skipped due to a dependency conflict" in line:
-            block = True
+            block, kind = True, "conflict"
+        elif "been skipped due to unsatisfied dependencies" in line:
+            block, kind = True, "unsatisfied"
+        elif block and kind == "unsatisfied" and line.startswith("!!! triggered by backtracking"):
+            continue  # the backtracking heading's second line; the bare list follows
+        elif kind == "unsatisfied" and (m := re.match(r'emerge: there are no ebuilds .*to satisfy "([^"]+)"', line)):
+            missing = m[1]
+        elif kind == "unsatisfied" and missing and (m := re.match(r'\(dependency required by "([^"]+)"', line)):
+            # The package whose ebuild asks for it; the first such line names it.
+            # emerge prints each package's reasons right under its heading, so
+            # the current entry wins (two slots of one package each keep their
+            # own); a name match elsewhere is only a fallback.
+            cp = cpv_cp(strip_build_id(m[1].split("::")[0])) or m[1]
+            mine = cur is not None and cur.get("kind") == "unsatisfied"
+            if mine and cur["package"].split(":")[0] == cp:
+                hit = [cur]
+            else:
+                hit = [s for s in found.values() if s.get("kind") == "unsatisfied" and s["package"].split(":")[0] == cp]
+            for s in hit or ([cur] if mine else []):
+                if missing not in s["missing"]:
+                    s["missing"].append(missing)
+            missing = None
         elif not block:
             continue
         elif SLOT_ATOM.match(line):
-            cur = found.setdefault(line, {"package": line, "use": [], "by": []})
+            cur = found.setdefault(line, {"package": line, "kind": kind, "use": [], "by": [], "missing": []})
         elif line.strip() and not line.startswith(" "):
             block = False
         elif cur and line.rstrip().endswith(" conflicts with"):

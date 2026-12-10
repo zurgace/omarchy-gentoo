@@ -38,7 +38,7 @@ import time
 import tty
 from pathlib import Path
 
-VERSION = "1.2.2"
+VERSION = "1.2.3"
 
 STATE_DIR = Path(os.environ.get("GENTOO_UPDATE_STATE_DIR") or "/var/lib/gentoo-update")
 RUN_DIR = Path(os.environ.get("GENTOO_UPDATE_RUN_DIR") or "/run/gentoo-update")
@@ -135,10 +135,27 @@ def runner_pid():
     return our_pid(JOB_PID, ("_run",))
 
 
+def skipped_why(skipped):
+    """The reason in a few words, for headings, the tooltip and notifications.
+    Lists saved before 1.2.3 have no "kind": they were all conflicts."""
+    kinds = {s.get("kind", "conflict") for s in skipped}
+    if kinds == {"conflict"}:
+        return "over a dependency conflict"
+    if kinds == {"unsatisfied"}:
+        return "over a missing dependency"
+    return "over dependency problems"
+
+
 def skipped_text(skipped):
     """Why emerge leaves these updates out: a heading, then a line each."""
-    lines = [f"{plural(len(skipped), 'update')} skipped over a dependency conflict:"]
+    lines = [f"{plural(len(skipped), 'update')} skipped {skipped_why(skipped)}:"]
     for s in skipped:
+        if s.get("kind", "conflict") == "unsatisfied":
+            if s.get("missing"):
+                lines.append(f"  {s['package']}: needs {', '.join(s['missing'])}, which no repository has")
+            else:
+                lines.append(f"  {s['package']}: one of its dependencies can't be installed")
+            continue
         by = ", ".join(s["by"][:4]) + (f" and {len(s['by']) - 4} more" if len(s["by"]) > 4 else "")
         by, verb = (by, "needs" if len(s["by"]) == 1 else "need") if by else ("other packages", "need")
         if s["use"]:
@@ -148,6 +165,9 @@ def skipped_text(skipped):
     if any(s["use"] for s in skipped):
         lines.append("  To let them update, add those flags in /etc/portage/package.use, "
                      "or remove the packages that need them.")
+    if any(s.get("kind") == "unsatisfied" for s in skipped):
+        lines.append("  emerge then leaves out the rest of the update too. If Gentoo renamed that "
+                     "package, the ebuild asking for the old name needs the new one.")
     return lines
 
 
@@ -1401,7 +1421,7 @@ class Tray:
             return f"Last update had problems{': ' + ', '.join(short_name(f) for f in failed[:3]) if failed else ''}", ""
         if state == "skipped":
             more = f"{plural(len(pending), 'other update')} available · " if pending else ""
-            return (f"Updates need attention · {len(view['skipped'])} skipped over a dependency conflict",
+            return (f"Updates need attention · {len(view['skipped'])} skipped {skipped_why(view['skipped'])}",
                     more + "Click to see why")
         if state == "available":
             n = len(pending)
@@ -1553,7 +1573,7 @@ class Tray:
         if skipped and skipped != self.memory.get("notified_skipped"):
             self.remember(notified_skipped=skipped)
             self.notify("Updates need attention",
-                        f"{plural(len(skipped), 'update')} skipped over a dependency conflict. Click to see why.")
+                        f"{plural(len(skipped), 'update')} skipped {skipped_why(view['skipped'])}. Click to see why.")
 
     # -- actions
 

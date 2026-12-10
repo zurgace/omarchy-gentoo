@@ -73,11 +73,14 @@ Update > Omarchy, the bar's update icon).
 
 - **Tray icon** (`gentoo-update tray`, a StatusNotifierItem with the Gentoo
   logo): up to date, N updates, checking, updating, paused, or needs attention,
-  with a notification when updates turn up. Left click opens the update window,
-  middle click checks now, right click has the menu (pending list, pause,
-  resume, discard, log). It runs nothing as root itself: the `gentoo-update`
-  OpenRC service checks hourly (syncing at most once a day), and does its
-  "check now" and "pause".
+  with a notification when updates turn up. Needs attention also covers the
+  updates emerge leaves out while exiting 0: over a flag conflict, or over a
+  dependency no repository has (e.g. one Gentoo renamed under an ebuild here,
+  which makes emerge drop the rest of the update too). Left click opens the
+  update window, middle click checks now, right click has the menu (pending
+  list, pause, resume, discard, log). It runs nothing as root itself: the
+  `gentoo-update` OpenRC service checks hourly (syncing at most once a day), and
+  does its "check now" and "pause".
 - **Update window** (`gentoo-update`, in foot): Arch-Update's `==>` steps: sync,
   Gentoo news, the package list (binary or compile, with build times from this
   machine's emerge.log, or a `?` guess from the source size), Proceed? [Y/n],
