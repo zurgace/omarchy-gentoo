@@ -49,12 +49,16 @@ Quickshell) on Gentoo with OpenRC and elogind, without systemd.
   kyber I/O scheduler (udev), NetworkManager's connectivity check for captive
   portals (`/etc/NetworkManager/conf.d/omarchy-connectivity.conf`, which asks
   ping.omacom.io), and the `omarchy:shift_caps_compose` XKB option in `/etc/xkb`.
-- Login and lock screens: the SDDM theme shows GENTOO in Omarchy's lettering
-  (`files/gentoo-wordmark.png`, from `tools/gen-gentoo-wordmark.py`), and
+- Login and lock screens, the screensaver and the floating terminals: GENTOO in
+  Omarchy's lettering, from `tools/gen-gentoo-wordmark.py`. The SDDM theme shows
+  `files/gentoo-wordmark.png`; `files/gentoo-wordmark.txt` replaces Omarchy's
+  `logo.txt`, which Omarchy's floating terminals print on top and the first
+  login copies to `~/.config/omarchy/branding/screensaver.txt` (Appearance >
+  Branding > Screensaver > Restore Default copies it again).
   `files/omarchy-*-sddm-style-lock.patch` makes the lock screen draw the same
-  page with the theme's images (so it doesn't keep the wallpaper decoded either).
-  `tools/test-lock-view.sh` checks and renders the
-  installed lock screen without locking the session.
+  page with the theme's images (so it doesn't keep the wallpaper decoded
+  either). `tools/test-lock-view.sh` checks and renders the installed lock
+  screen without locking the session.
 - `files/omarchy-*-dual-battery.patch`, for the T480's two batteries: each gets
   its own bar widget, with its own icon, open mark and popup: `omarchy.power`
   for the internal one (BAT0) and a new `omarchy.power-2` for the removable one

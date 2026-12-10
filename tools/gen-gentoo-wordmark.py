@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""Generate the GENTOO wordmark shown on the login and lock screens.
+"""Generate the GENTOO wordmark shown on the login and lock screens and by the
+screensaver.
 
     tools/gen-gentoo-wordmark.py [--text]
 
 Writes gui-apps/omarchy/files/gentoo-wordmark.png, which replaces the OMARCHY
-logo.png of Omarchy's SDDM theme. --text prints it in half blocks instead, in
-the format of Omarchy's logo.txt.
+logo.png of Omarchy's SDDM theme, and gentoo-wordmark.txt, the same grid in
+half blocks, which replaces Omarchy's logo.txt: the screensaver's text is
+seeded from it, and its Restore Default copies it again. --text only prints
+the text.
 
 Omarchy's wordmark (logo.svg) is its logo.txt drawn as pixels: one cell per
 character column, two cells per text row (the letters come from the "Delta
@@ -24,7 +27,7 @@ CELL = 10                 # px per grid cell; Omarchy's logo.png uses ~9.9
 COLOR = (0xA8, 0xCD, 0x76, 0xFF)  # fill of Omarchy's logo.png
 GAP = 2                   # empty columns between letters; spurs reach into it
 ROWS = 19
-OUT = Path(__file__).resolve().parent.parent / "gui-apps/omarchy/files/gentoo-wordmark.png"
+FILES = Path(__file__).resolve().parent.parent / "gui-apps/omarchy/files"
 
 # (spur columns left of the letter body, rows). "#" is a filled cell.
 _ = "........."
@@ -147,5 +150,7 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["--text"]:
         print(text(grid))
     else:
-        png(grid, OUT)
-        print(f"wrote {OUT} ({len(grid[0]) * CELL}x{ROWS * CELL})")
+        png(grid, FILES / "gentoo-wordmark.png")
+        print(f"wrote {FILES / 'gentoo-wordmark.png'} ({len(grid[0]) * CELL}x{ROWS * CELL})")
+        (FILES / "gentoo-wordmark.txt").write_text(text(grid) + "\n", encoding="utf-8")
+        print(f"wrote {FILES / 'gentoo-wordmark.txt'} ({len(grid[0])} columns)")

@@ -105,8 +105,11 @@ src_prepare() {
 		> default/hypr/bindings/input-method.lua || die
 
 	# GENTOO in place of OMARCHY on the login screen (tools/gen-gentoo-wordmark.py),
-	# and the same images for the lock screen, so the two pages match.
+	# and the same images for the lock screen, so the two pages match. Also as
+	# logo.txt: the first login seeds the screensaver's text from it, its
+	# Restore Default copies it again, and floating terminals print it on top.
 	cp "${FILESDIR}"/gentoo-wordmark.png default/sddm/omarchy/logo.png || die
+	cp "${FILESDIR}"/gentoo-wordmark.txt logo.txt || die
 	mkdir shell/plugins/lock/assets || die
 	cp default/sddm/omarchy/*.png shell/plugins/lock/assets/ || die
 }
