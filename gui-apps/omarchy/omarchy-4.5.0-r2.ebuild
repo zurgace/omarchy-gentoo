@@ -19,6 +19,7 @@ KEYWORDS="~amd64"
 # and so are 4.5's resident extras (see the lean patch): the dock, video
 # backgrounds (owe), input methods (fcitx5), dictation and the herdr server.
 # foot >= 1.26: Omarchy's theme templates write [colors-dark] sections.
+# ttfx: draws the screensaver (4.5 replaced terminaltexteffects with it).
 # ffmpeg: the shell sizes the wallpaper with ffprobe (the lean patch; upstream
 # uses ImageMagick) so it is decoded at screen size, not native.
 RDEPEND="
@@ -26,13 +27,14 @@ RDEPEND="
 	app-misc/fastfetch
 	app-misc/gum-bin
 	app-misc/jq
+	app-misc/ttfx
 	app-portage/gentoo-update
 	app-portage/portage-utils
 	dev-lang/perl
 	dev-vcs/git
 	gnome-base/dconf
 	gnome-base/gnome-keyring
-	>=gui-apps/foot-1.26
+	>=gui-terms/foot-1.26
 	gui-apps/grim
 	gui-apps/hyprpicker
 	gui-apps/hyprsunset

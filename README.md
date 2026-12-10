@@ -8,6 +8,7 @@ Quickshell) on Gentoo with OpenRC and elogind, without systemd.
 | `gui-apps/omarchy` | Omarchy's release tree at `/usr/share/omarchy` and `/usr/bin/omarchy-*`, installed the way upstream's Arch packages do, plus the OpenRC compatibility layer in `files/openrc/` |
 | `app-misc/gum-bin` | charmbracelet/gum (upstream binary); Omarchy's TUI prompts need it |
 | `x11-misc/xdg-terminal-exec` | Default-terminal launcher behind Omarchy's `$TERMINAL` |
+| `app-misc/ttfx` | omacom-io/ttfx, the Rust port of TerminalTextEffects that draws Omarchy 4.5's screensaver |
 | `app-portage/gentoo-update` | Updater in the style of CachyOS's cachy-update: tray icon, guided update in a terminal, and updates that can be paused and resumed, also across a shutdown |
 | `virtual/notification-daemon` | ::gentoo's virtual plus `gui-apps/omarchy` as a provider (its shell is the notification daemon), so libnotify doesn't keep mako installed |
 

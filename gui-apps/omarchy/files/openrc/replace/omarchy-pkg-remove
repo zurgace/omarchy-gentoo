@@ -9,7 +9,7 @@
 
 set -uo pipefail
 
-protected='^(gui-apps/omarchy|gui-wm/hyprland|x11-misc/sddm|gui-libs/display-manager-init|sys-kernel/.*|sys-boot/grub|sys-firmware/.*|sys-fs/btrfs-progs|app-admin/sudo|sys-auth/(elogind|polkit)|sys-apps/dbus|net-misc/networkmanager|app-portage/gentoolkit|app-eselect/eselect-repository)$'
+protected='^(gui-apps/omarchy|gui-wm/hyprland|(gui-apps|x11-misc)/sddm|gui-libs/display-manager-init|sys-kernel/.*|sys-boot/grub|sys-firmware/.*|sys-fs/btrfs-progs|app-admin/sudo|sys-auth/(elogind|polkit)|sys-apps/dbus|net-misc/networkmanager|app-portage/gentoolkit|app-eselect/eselect-repository)$'
 
 atom=$(grep -v -E "$protected" /var/lib/portage/world | gum filter --height 20 --placeholder "Remove which package?") || exit 0
 [[ -n $atom ]] || exit 0
