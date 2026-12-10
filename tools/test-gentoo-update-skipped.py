@@ -9,7 +9,7 @@ while reporting nothing to merge.
   tools/test-gentoo-update-skipped.py
 
 Also re-parses the "dependency conflict" lists in /var/log/gentoo-update's
-world logs (when any are left) with the committed parser (git HEAD) and this
+world logs (when any are left) with 1.2.2's parser (from git, commit 9c0efa2) and this
 one, and checks they agree. Runs as the user and writes nothing.
 """
 import importlib.machinery
@@ -196,17 +196,24 @@ check("nothing skipped", root.skipped_updates("These are the packages that would
 logs = sorted(Path("/var/log/gentoo-update").glob("*-world.log"))
 logs = [p for p in logs if "dependency conflict" in p.read_text(errors="replace")]
 if logs:
+    # Pinned: HEAD stops being 1.2.2 once 1.2.3 is committed.
     old_src = subprocess.run(["git", "-C", str(here.parent), "show",
-                              "HEAD:app-portage/gentoo-update/files/gentoo-update-root.py"],
+                              "9c0efa2:app-portage/gentoo-update/files/gentoo-update-root.py"],
                              capture_output=True, text=True, check=True).stdout
     with tempfile.NamedTemporaryFile("w", suffix=".py") as f:
         f.write(old_src)
         f.flush()
         old = load("old_root", f.name)
+    shared = ("package", "use", "by")  # 1.2.3 adds kind and missing
+
+    def common(found):
+        return [{k: s[k] for k in shared} for s in found]
+
     for p in logs:
         text = p.read_text(errors="replace")
-        new = [{k: v for k, v in s.items() if k not in ("kind", "missing")} for s in root.skipped_updates(text)]
-        check(f"{p.name}: same list as the committed parser ({len(new)} skipped)", new, old.skipped_updates(text))
+        new = root.skipped_updates(text)
+        check(f"{p.name}: same list as 1.2.2's parser ({len(new)} skipped)", common(new), common(old.skipped_updates(text)))
+        check(f"{p.name}: all of kind conflict", {s["kind"] for s in new} <= {"conflict"}, True)
 else:
     print("skip  no world logs with a dependency conflict left in /var/log/gentoo-update")
 
