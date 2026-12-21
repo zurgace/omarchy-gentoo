@@ -1,3 +1,5 @@
+diff --git a/config/omarchy/shell.json b/config/omarchy/shell.json
+index 0535019..cedce63 100644
 --- a/config/omarchy/shell.json
 +++ b/config/omarchy/shell.json
 @@ -30,9 +30,6 @@
@@ -10,8 +12,8 @@
          {
            "id": "omarchy.weather"
          },
-@@ -83,5 +80,8 @@
-       "YouTube"
+@@ -91,5 +88,8 @@
+       "Game Vibes"
      ]
    },
 +  "disabledPlugins": [
@@ -19,56 +21,52 @@
 +  ],
    "plugins": []
  }
---- a/default/hypr/autostart.lua
-+++ b/default/hypr/autostart.lua
-@@ -19,11 +19,6 @@ hl.on("hyprland.start", function()
-   hl.exec_cmd(o.launch("omarchy-hyprland-monitor-watch"))
-   hl.exec_cmd(o.launch("udiskie --automount --no-notify --no-tray"))
- 
--  -- Start the herdr server inside the graphical session so its panes inherit
--  -- WAYLAND_DISPLAY. Otherwise the first SSH login from a remote herdr starts
--  -- it with a tty environment, and agents in its panes can't read the clipboard.
--  hl.exec_cmd(o.launch("herdr server"))
--
-   -- Run post-boot hooks after startup config has loaded.
-   hl.exec_cmd("sleep 2 && omarchy-hook post-boot")
- end)
+diff --git a/default/hypr/bindings/tiling.lua b/default/hypr/bindings/tiling.lua
+index d820838..15ed09c 100644
 --- a/default/hypr/bindings/tiling.lua
 +++ b/default/hypr/bindings/tiling.lua
-@@ -30,7 +30,6 @@ end
+@@ -32,7 +32,6 @@ end
  o.bind("SUPER + S", "Toggle scratchpad", hl.dsp.workspace.toggle_special("scratchpad"))
  o.bind("SUPER + ALT + S", "Move window to scratchpad", hl.dsp.window.move({ workspace = "special:scratchpad", follow = false }))
- o.bind("SUPER + grave", "Toggle Quake console", hl.dsp.workspace.toggle_special("qconsole"))
+ o.bind("SUPER + code:49", "Toggle Quake console", hl.dsp.workspace.toggle_special("qconsole"))
 -o.bind("SUPER + M", "Minimize window to the dock", "omarchy-hyprland-window-minimize")
- o.bind("SUPER + SHIFT + grave", "Move window to Quake console", hl.dsp.window.move({ workspace = "special:qconsole", follow = false }))
+ o.bind("SUPER + SHIFT + code:49", "Move window to Quake console", hl.dsp.window.move({ workspace = "special:qconsole", follow = false }))
  
  o.bind("SUPER + TAB", "Next workspace", hl.dsp.focus({ workspace = "m+1" }))
+diff --git a/default/hypr/bindings/utilities.lua b/default/hypr/bindings/utilities.lua
+index 9ead037..598db6d 100644
 --- a/default/hypr/bindings/utilities.lua
 +++ b/default/hypr/bindings/utilities.lua
-@@ -1,5 +1,5 @@
+@@ -1,7 +1,7 @@
+ local keyboard = require("default.hypr.keyboard")
+ 
  o.bind("SUPER + SPACE", "Omarchy menu", { menu = "root" })
--o.bind("SUPER + ALT + SPACE", "Apps", "omarchy-shell omarchy.dock apps")
+-o.bind("SUPER + ALT + SPACE", "Apps", { ipc = "omarchy.dock.apps" })
 +o.bind("SUPER + ALT + SPACE", "Apps", { menu = "apps" })
  o.bind("SUPER + CTRL + E", "Emojis", { panel = "omarchy.emojis" })
  o.bind("SUPER + CTRL + C", "Capture menu", { menu = "capture" })
  o.bind("SUPER + CTRL + O", "Toggle menu", { menu = "toggle" })
+diff --git a/shell/plugins/background/Background.qml b/shell/plugins/background/Background.qml
+index 8b42414..53bf4d3 100644
 --- a/shell/plugins/background/Background.qml
 +++ b/shell/plugins/background/Background.qml
-@@ -199,7 +199,10 @@ Item {
+@@ -284,9 +284,10 @@ Item {
    function probeNextSize() {
      if (sizeProbe.running || sizeQueue.length === 0) return
      sizeProbe.path = sizeQueue[0]
--    sizeProbe.command = ["magick", "identify", "-ping", "-format", "%w %h", sizeProbe.path]
-+    // omarchy-gentoo: ffprobe (ffmpeg) reads the size; ImageMagick isn't installed, and
-+    // a probe that can't start never reports back, leaving the wallpaper undrawn.
-+    sizeProbe.command = ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-+      "stream=width,height", "-of", "csv=s=\\ :p=0", sizeProbe.path]
++    // omarchy-gentoo: ffprobe (ffmpeg) reads the size; ImageMagick isn't installed.
+     sizeProbe.command = [
+       "bash", "-c",
+-      "dims=$(magick identify -ping -format '%w %h' -- \"$1\" 2>/dev/null) || dims=''; sig=$(stat -Lc '%y:%s:%i' -- \"$1\" 2>/dev/null) || sig=''; printf '%s\\n%s\\n' \"$dims\" \"$sig\"",
++      "dims=$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of 'csv=s=\\ :p=0' -i \"$1\" 2>/dev/null) || dims=''; sig=$(stat -Lc '%y:%s:%i' -- \"$1\" 2>/dev/null) || sig=''; printf '%s\\n%s\\n' \"$dims\" \"$sig\"",
+       "_", sizeProbe.path
+     ]
      sizeProbe.running = true
-   }
- 
+diff --git a/shell/plugins/bar/widgets/KeyboardLayout.qml b/shell/plugins/bar/widgets/KeyboardLayout.qml
+index 74a153d..7631014 100644
 --- a/shell/plugins/bar/widgets/KeyboardLayout.qml
 +++ b/shell/plugins/bar/widgets/KeyboardLayout.qml
-@@ -46,7 +46,9 @@ BarWidget {
+@@ -45,7 +45,9 @@ BarWidget {
      briefsProc.running = true
    }
    readonly property string layoutLabel: KeyboardLayoutModel.shortLabel(layoutFull, layoutBriefs)

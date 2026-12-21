@@ -7,12 +7,14 @@
 # Anything else fails loudly instead of pretending to work.
 
 user=0 now=0 json=0 legend=1
+power_opts=()
 args=()
 while (($#)); do
 	case $1 in
 	--user) user=1 ;;
 	--system) user=0 ;;
 	--now) now=1 ;;
+	--firmware-setup) power_opts+=(--firmware-setup) ;; # Reboot to BIOS (omarchy-system firmware)
 	--output=json*) json=1 ;;
 	-o | --output) [[ ${2:-} == json* ]] && json=1; shift ;;
 	--no-legend) legend=0 ;;
@@ -28,7 +30,7 @@ verb=${1:-}
 
 case $verb in
 reboot | poweroff | suspend | hibernate | hybrid-sleep | suspend-then-hibernate)
-	exec loginctl "$verb"
+	exec loginctl "${power_opts[@]}" "$verb"
 	;;
 halt)
 	exec loginctl poweroff

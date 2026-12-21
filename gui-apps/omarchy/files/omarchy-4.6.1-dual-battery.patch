@@ -1,3 +1,5 @@
+diff --git a/bin/omarchy-battery-status b/bin/omarchy-battery-status
+index 320a08f..a101764 100755
 --- a/bin/omarchy-battery-status
 +++ b/bin/omarchy-battery-status
 @@ -1,7 +1,7 @@
@@ -9,7 +11,7 @@
  
  shell_output=false
  power_supply_path="${OMARCHY_POWER_SUPPLY_PATH:-/sys/class/power_supply}"
-@@ -13,7 +13,7 @@ case "${1:-}" in
+@@ -15,7 +15,7 @@ case "${1:-}" in
      shell_output=true
      ;;
    *)
@@ -18,7 +20,7 @@
      exit 2
      ;;
  esac
-@@ -51,6 +51,18 @@ while read -r candidate; do
+@@ -53,6 +53,18 @@ while read -r candidate; do
    fi
  done < <(upower -e 2>/dev/null | grep '/battery_')
  [[ -z $battery ]] && exit 0
@@ -37,7 +39,7 @@
  
  percentage=$(awk '/percentage/ { print int($2); exit }' <<<"$battery_info")
  capacity=$(awk '/energy-full:/ { printf "%d", $2; exit }' <<<"$battery_info")
-@@ -74,7 +86,10 @@ read_sysfs_number() {
+@@ -78,7 +90,10 @@ read_sysfs_number() {
  # UPower's energy-rate can lag the kernel telemetry by tens of seconds. Use
  # the instantaneous sysfs reading when there is one so the open panel stays
  # live; without one, UPower's rate, worked out from the falling charge, stands.
@@ -49,7 +51,7 @@
    power_rate_raw=$(awk -v microwatts="$microwatts" 'BEGIN { print microwatts / 1000000 }')
  elif microamps=$(read_sysfs_number "$battery_path/current_now") && microvolts=$(read_sysfs_number "$battery_path/voltage_now"); then
    power_rate_raw=$(awk -v microamps="$microamps" -v microvolts="$microvolts" 'BEGIN { print microamps * microvolts / 1000000000000 }')
-@@ -159,6 +174,9 @@ if [[ $shell_output == "true" ]]; then
+@@ -217,6 +232,9 @@ if [[ $shell_output == "true" ]]; then
  
    cycles=""
    [[ ! -r $battery_path/cycle_count ]] || cycles=$(<"$battery_path/cycle_count")
@@ -59,9 +61,11 @@
    [[ -n $cycles ]] || cycles=$(cat "$power_supply_path"/BAT*/cycle_count 2>/dev/null | head -1)
  
    [[ -n $cycles ]] && printf 'cycles\t%s\n' "$cycles"
+diff --git a/config/omarchy/shell.json b/config/omarchy/shell.json
+index 680701b..0535019 100644
 --- a/config/omarchy/shell.json
 +++ b/config/omarchy/shell.json
-@@ -64,6 +64,9 @@
+@@ -70,6 +70,9 @@
          },
          {
            "id": "omarchy.power"
@@ -71,9 +75,11 @@
          }
        ]
      }
+diff --git a/shell/plugins/panels/power/Model.js b/shell/plugins/panels/power/Model.js
+index 2a621f2..e0f7e89 100644
 --- a/shell/plugins/panels/power/Model.js
 +++ b/shell/plugins/panels/power/Model.js
-@@ -78,6 +78,14 @@ function batteryIcon(device, onBattery, states) {
+@@ -83,6 +83,14 @@ function batteryIcon(device, onBattery, states, rateFresh, limitState) {
    return defaultIcons[index]
  }
  
@@ -85,27 +91,34 @@
 +  return { BAT0: "Internal", BAT1: "Removable" }[path] || path
 +}
 +
- function modeLabel(device, onBattery, states, tr) {
+ function modeLabel(device, onBattery, states, tr, rateFresh, limitState) {
    var t = typeof tr === "function" ? tr : function(key, english) { return english }
    var d = device || {}
-@@ -120,6 +128,7 @@ if (typeof module !== "undefined") {
+@@ -232,6 +240,7 @@ if (typeof module !== "undefined") {
      batteryFraction: batteryFraction,
      chargeThresholdActive: chargeThresholdActive,
      batteryIcon: batteryIcon,
 +    batteryName: batteryName,
      modeLabel: modeLabel,
      profileLabel: profileLabel,
-     localizeReading: localizeReading
+     localizeReading: localizeReading,
+diff --git a/shell/plugins/panels/power/Panel.qml b/shell/plugins/panels/power/Panel.qml
+index 3d1c07f..41d5332 100644
 --- a/shell/plugins/panels/power/Panel.qml
 +++ b/shell/plugins/panels/power/Panel.qml
-@@ -26,9 +26,27 @@ Panel {
+@@ -29,7 +29,7 @@ Panel {
    // icon-sized fraction of the slot the fallback assumes.
-   readonly property real openPanelIndicatorWidth: showPercentage && !button.vertical ? button.glyphPaintedWidth : 0
+   readonly property real openPanelIndicatorWidth: showPercentage && !button.vertical ? button.paintedContentWidth : 0
    readonly property bool batteryPresent: {
 -    var device = UPower.displayDevice
 +    var device = root.device
      return !!(device && device.isPresent)
    }
+   readonly property bool chargeLimitSupported: root.batteryInfo.limit_supported === "1"
+@@ -41,6 +41,24 @@ Panel {
+   readonly property string sleepShort: Model.formatSleepShort(root.batteryInfo, Commons.I18n.formatNumber)
+   readonly property string sleepTooltip: Model.formatSleepTooltip(root.batteryInfo, Commons.I18n.formatNumber)
+   readonly property bool sleepLowS0ix: Model.isLowS0ix(root.batteryInfo)
 +  // omarchy-gentoo: with several laptop batteries (a ThinkPad's internal and
 +  // removable packs), each gets its own widget: this one shows the battery at
 +  // batteryIndex (BAT0 first; SecondBattery.qml is the widget for the second)
@@ -127,22 +140,22 @@
  
    function upowerStates() {
      return {
-@@ -49,12 +67,12 @@ Panel {
+@@ -79,12 +97,12 @@ Panel {
    }
  
    function batteryIcon() {
 -    var device = UPower.displayDevice
 +    var device = root.device
-     return Model.batteryIcon(device, root.discharging, upowerStates())
+     return Model.batteryIcon(device, root.discharging, upowerStates(), root.chargeRateFresh, root.activeChargeLimit)
    }
  
    function modeLabel() {
 -    var device = UPower.displayDevice
 +    var device = root.device
-     return Model.modeLabel(device, root.discharging, upowerStates(), Commons.I18n.t)
+     return Model.modeLabel(device, root.discharging, upowerStates(), Commons.I18n.t, root.chargeRateFresh, root.activeChargeLimit)
    }
  
-@@ -63,15 +81,15 @@ Panel {
+@@ -93,12 +111,12 @@ Panel {
    }
  
    readonly property bool fullyCharged: {
@@ -157,13 +170,18 @@
 +    var device = root.device
 +    return !!(device && device.isPresent && UPower.onBattery && !root.waiting)
    }
+   // False from the moment external power arrives until the battery has had
+   // time to report a charge rate measured with it. Some batteries refresh
+@@ -115,7 +133,7 @@ Panel {
+     onTriggered: root.chargeRateFresh = true
+   }
    readonly property bool chargeThresholdActive: {
 -    var device = UPower.displayDevice
 +    var device = root.device
-     return Model.chargeThresholdActive(device, root.discharging, upowerStates())
+     return Model.chargeThresholdActive(device, root.discharging, upowerStates(), root.chargeRateFresh, root.activeChargeLimit)
    }
    readonly property bool batteryFull: fullyCharged || (!root.discharging && batteryFraction >= 1)
-@@ -79,13 +97,13 @@ Panel {
+@@ -123,13 +141,13 @@ Panel {
  
    // 0..1 charge level, used by the visual progress bar.
    readonly property real batteryFraction: {
@@ -180,15 +198,15 @@
    }
  
    readonly property color batteryFillColor: {
-@@ -136,6 +154,7 @@ Panel {
-   readonly property string heroStatusText: {
+@@ -182,6 +200,7 @@ Panel {
+       return Commons.I18n.t("power.holdingAt").arg(root.reading(batteryInfo.threshold))
      if (fullyCharged) return Commons.I18n.t("power.fullyCharged")
      if (rotatingPhrases) return activePhrases[phraseIndex % activePhrases.length]
 +    if (root.waiting) return "Idle"
      return modeLabel()
    }
  
-@@ -182,7 +201,7 @@ Panel {
+@@ -310,7 +329,7 @@ Panel {
    }
  
    ShellIpc {
@@ -197,16 +215,16 @@
  
      function open() { root.open() }
      function close() { root.close() }
-@@ -217,7 +236,7 @@ Panel {
+@@ -365,7 +384,7 @@ Panel {
  
    Process {
      id: batteryProc
 -    command: ["omarchy-battery-status", "--shell"]
 +    command: ["omarchy-battery-status", "--shell"].concat(root.batteries.length > 1 && root.device ? [root.device.nativePath] : [])
-     stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.updateKeyValue(text, "battery") }
-   }
- 
-@@ -357,7 +376,7 @@ Panel {
+     stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.updateBatteryInfo(text) }
+     onExited: {
+       if (root.batteryRefreshPending) Qt.callLater(root.refreshBatteryInfo)
+@@ -524,7 +543,7 @@ Panel {
              spacing: Style.space(2)
  
              Text {
@@ -215,15 +233,18 @@
                textFormat: Text.PlainText
                color: root.bar.foreground
                font.family: root.bar.fontFamily
-@@ -458,7 +477,7 @@ Panel {
-             }
-             InfoPair {
-               label: root.chargeThresholdActive ? Commons.I18n.t("power.batteryState") : (root.discharging ? Commons.I18n.t("power.discharging") : Commons.I18n.t("power.charging"))
--              value: root.chargeThresholdActive ? Commons.I18n.t("power.holding") : (root.batteryFull ? "-" : root.reading(root.batteryInfo.rate))
-+              value: root.chargeThresholdActive ? (root.waiting ? "Idle" : Commons.I18n.t("power.holding")) : (root.batteryFull ? "-" : root.reading(root.batteryInfo.rate))
-             }
-           }
-         }
+@@ -651,7 +670,7 @@ Panel {
+               }
+               InfoPair {
+                 label: root.chargeThresholdActive ? Commons.I18n.t("power.batteryState") : (root.discharging ? Commons.I18n.t("power.discharging") : Commons.I18n.t("power.charging"))
+-                value: root.chargeThresholdActive ? Commons.I18n.t("power.holding") : (root.batteryFull ? "-" : root.reading(root.batteryInfo.rate))
++                value: root.chargeThresholdActive ? (root.waiting ? "Idle" : Commons.I18n.t("power.holding")) : (root.batteryFull ? "-" : root.reading(root.batteryInfo.rate))
+               }
+               Item {
+                 visible: root.sleepShort !== ""
+diff --git a/shell/plugins/panels/power/SecondBattery.manifest.json b/shell/plugins/panels/power/SecondBattery.manifest.json
+new file mode 100644
+index 0000000..f7e26bb
 --- /dev/null
 +++ b/shell/plugins/panels/power/SecondBattery.manifest.json
 @@ -0,0 +1,20 @@
@@ -247,6 +268,9 @@
 +    "allowMultiple": false
 +  }
 +}
+diff --git a/shell/plugins/panels/power/SecondBattery.qml b/shell/plugins/panels/power/SecondBattery.qml
+new file mode 100644
+index 0000000..756863a
 --- /dev/null
 +++ b/shell/plugins/panels/power/SecondBattery.qml
 @@ -0,0 +1,9 @@
@@ -259,12 +283,14 @@
 +  moduleName: "omarchy.power-2"
 +  batteryIndex: 1
 +}
+diff --git a/test/shell.d/battery-status-test.sh b/test/shell.d/battery-status-test.sh
+index a409fdc..dde7365 100644
 --- a/test/shell.d/battery-status-test.sh
 +++ b/test/shell.d/battery-status-test.sh
-@@ -211,3 +211,39 @@ printf '9000000\n' >"$hold_dir/power/BAT0/power_now"
- sparse_output=$(OMARCHY_POWER_SUPPLY_PATH="$hold_dir/power" PATH="$hold_dir/bin:$PATH" "$ROOT/bin/omarchy-battery-status")
- [[ $sparse_output == "Battery 60%  ·  "$' '"9W" ]] || fail "missing readings drop out of the status line" "$sparse_output"
- pass "battery status leaves out readings it doesn't have"
+@@ -366,3 +366,39 @@ env "${limit_env[@]}" "$ROOT/bin/omarchy-battery-limit" toggle
+ env "${limit_env[@]}" "$ROOT/bin/omarchy-battery-limit" off
+ [[ $(env "${limit_env[@]}" "$ROOT/bin/omarchy-battery-limit" status) == "off" ]] || fail "battery-limit disables charge limit"
+ pass "omarchy-battery-limit handles status, on, off, once, and toggle"
 +
 +# omarchy-gentoo: two batteries, one at a time when named, otherwise together
 +# through UPower's display device.
@@ -301,9 +327,11 @@
 +[[ $shell_output == $'percentage\t74%\nstate\tdischarging\nrate\t4.5W\nsize\t75Wh\ntime\t12h 54m\ncycles\t34 · 8' ]] ||
 +  fail "battery status reports two batteries together" "$shell_output"
 +pass "battery status reports two batteries one at a time or together"
+diff --git a/test/shell.d/power-test.sh b/test/shell.d/power-test.sh
+index 96aafb4..be98893 100644
 --- a/test/shell.d/power-test.sh
 +++ b/test/shell.d/power-test.sh
-@@ -33,6 +33,7 @@ assertEqual(power.localizeReading(undefined), '', 'power reads a missing battery
+@@ -42,6 +42,7 @@ assertEqual(power.localizeReading(undefined), '', 'power reads a missing battery
  assertEqual(power.modeLabel({ isPresent: true, percentage: 0.5, state: states.Discharging }, true, states), 'On battery', 'power labels battery mode')
  assertEqual(power.modeLabel({ isPresent: true, percentage: 0.5, state: states.Discharging }, false, states), 'Charging', 'power treats external power as newer than stale discharging state')
  assert(power.batteryIcon({ isPresent: true, percentage: 0.4, state: states.Charging }, false, states).length > 0, 'power maps battery icons')

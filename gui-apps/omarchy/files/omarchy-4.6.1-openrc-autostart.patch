@@ -1,0 +1,27 @@
+diff --git a/default/hypr/autostart.lua b/default/hypr/autostart.lua
+index 8251353..2e3c329 100644
+--- a/default/hypr/autostart.lua
++++ b/default/hypr/autostart.lua
+@@ -1,14 +1,15 @@
+ hl.on("hyprland.start", function()
+-  -- Slow app launch fix -- set systemd and D-Bus activation vars before
+-  -- starting session services.
+-  hl.exec_cmd("dbus-update-activation-environment --systemd --all")
++  -- OpenRC (omarchy-gentoo): there is no systemd user manager, so only hand the
++  -- session environment to D-Bus activation, then start the replacements for
++  -- Omarchy's systemd user units (sleep lock, bt-agent, monitor recovery).
++  hl.exec_cmd("dbus-update-activation-environment --all")
++  hl.exec_cmd("/usr/libexec/omarchy-openrc/omarchy-openrc-session-services")
+ 
+   hl.exec_cmd("omarchy-launch-shell")
+   hl.exec_cmd("omarchy-provision-first-run")
+-  -- The hidden browser keeps the environment it starts with all session, and a
+-  -- queued command may need the browser closed, so it starts after both and
+-  -- out of the way of the first frame.
+-  hl.exec_cmd("dbus-update-activation-environment --systemd --all; omarchy-provision-next-boot; sleep 2; systemctl --user start omarchy-browser-prewarm.service")
++  -- omarchy-gentoo: no hidden prewarmed browser (a systemd user unit, and a
++  -- browser's worth of RAM all session); queued next-boot commands still run.
++  hl.exec_cmd("omarchy-provision-next-boot")
+   hl.exec_cmd("omarchy-powerprofiles-init")
+   hl.exec_cmd("omarchy-hyprland-software-rendering")
+   hl.exec_cmd(o.launch("omarchy-hyprland-monitor-watch"))

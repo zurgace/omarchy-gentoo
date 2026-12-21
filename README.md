@@ -8,7 +8,9 @@ Quickshell) on Gentoo with OpenRC and elogind, without systemd.
 | `gui-apps/omarchy` | Omarchy's release tree at `/usr/share/omarchy` and `/usr/bin/omarchy-*`, installed the way upstream's Arch packages do, plus the OpenRC compatibility layer in `files/openrc/` |
 | `app-misc/gum-bin` | charmbracelet/gum (upstream binary); Omarchy's TUI prompts need it |
 | `x11-misc/xdg-terminal-exec` | Default-terminal launcher behind Omarchy's `$TERMINAL` |
-| `app-misc/ttfx` | omacom-io/ttfx, the Rust port of TerminalTextEffects that draws Omarchy 4.5's screensaver |
+| `app-misc/omarchy-screensaver` | omacom/omarchy-screensaver, Omarchy 4.6's native Wayland screensaver (Rust; ttfx effects built in) |
+| `x11-themes/omarchy-themes-backgrounds` | The built-in themes' wallpapers, a package of their own since 4.6 |
+| `app-misc/ttfx` | omacom-io/ttfx, the Rust port of TerminalTextEffects that drew 4.5's screensaver; nothing needs it since 4.6 |
 | `app-portage/gentoo-update` | Updater in the style of CachyOS's cachy-update: tray icon, guided update in a terminal, and updates that can be paused and resumed, also across a shutdown |
 | `virtual/notification-daemon` | ::gentoo's virtual plus `gui-apps/omarchy` as a provider (its shell is the notification daemon), so libnotify doesn't keep mako installed |
 
@@ -35,7 +37,7 @@ Quickshell) on Gentoo with OpenRC and elogind, without systemd.
   update and package scripts, and Omarchy 4.0's grim + slurp screenshot script
   (4.5's needs Omasnap, which pulls in Qt and Tesseract).
 - Lean (this laptop has 16 GB): `files/omarchy-*-lean.patch` and the ebuild
-  leave out the 4.5 pieces that would stay in memory all session. The dock is
+  leave out the 4.5/4.6 pieces that would stay in memory all session. The dock is
   off (`"disabledPlugins": ["omarchy.dock"]` in `shell.json`; delete that entry
   to bring it back), and with it Super+M (minimized windows wait for the dock);
   Super+Alt+Space and Apps open the app list instead of the dock's grid. The
@@ -43,6 +45,7 @@ Quickshell) on Gentoo with OpenRC and elogind, without systemd.
   widget doesn't start the Python watcher for Fcitx input methods, Super+I and
   Ctrl+Space (Fcitx) are unbound, the herdr server isn't started, and the theme
   intro videos (which need owe, the video wallpaper engine) aren't installed.
+  4.6's prewarmed hidden browser isn't started either.
 - System settings from 4.5 that cost no memory: `/etc/sysctl.d/99-omarchy-sysctl.conf`
   (BBR + fq, reclaim and writeback tuning; its zram swappiness is commented out,
   so the machine's own setting stays in charge), `90-omarchy-arp.conf`, the
@@ -55,6 +58,8 @@ Quickshell) on Gentoo with OpenRC and elogind, without systemd.
   `logo.txt`, which Omarchy's floating terminals print on top and the first
   login copies to `~/.config/omarchy/branding/screensaver.txt` (Appearance >
   Branding > Screensaver > Restore Default copies it again).
+  4.6 replaced SDDM with greetd and dropped its theme; this port keeps SDDM and
+  carries 4.5.0's theme in `files/sddm/`.
   `files/omarchy-*-sddm-style-lock.patch` makes the lock screen draw the same
   page with the theme's images (so it doesn't keep the wallpaper decoded
   either). `tools/test-lock-view.sh` checks and renders the installed lock
@@ -138,7 +143,10 @@ dual-battery and lean patches onto the new tree. Run upstream's own tests
 then differ from a pristine tree only where this port means to: `menu-test`
 (the hidden dock and crash-capture rows), `i18n-test` (the lock strings the
 Gentoo lock page doesn't show), `lock-poster-test` (no wallpaper on the lock
-page) and `hyprland-jis-bindings-test` (no Fcitx Ctrl+Space). Then review the release's new
+page), `lock-fingerprint-indicator-test` (upstream's lock page shrinks long
+passwords' dots; the Gentoo page stops them at the box) and
+`hyprland-jis-bindings-test` (no Fcitx Ctrl+Space). Don't run the whole suite
+with your real HOME: some tests write to it (bar-test rewrites shell.json). Then review the release's new
 `migrations/` by hand: nothing here runs them (upstream's `omarchy-update`
 does, and stops at the first that fails, as the many that call pacman would).
 Run the ones that apply as yourself, after the install, and mark each as done
