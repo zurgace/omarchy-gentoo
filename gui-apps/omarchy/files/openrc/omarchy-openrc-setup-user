@@ -93,7 +93,7 @@ for dir in hypr foot omarchy btop wireplumber; do
 done
 
 # Omarchy's defaults suit a HiDPI panel (GDK_SCALE=2). Below 1440 px tall
-# (this T480's 1366x768, or a 1080p panel) that doubles GTK and XWayland apps.
+# (1366x768, or a 1080p panel) that doubles GTK and XWayland apps.
 panel=
 for modes in /sys/class/drm/card*-eDP-*/modes; do
 	[[ -r $modes ]] && read -r panel <"$modes" && break
@@ -134,9 +134,12 @@ seed "$OMARCHY_PATH/icon.txt" "$HOME/.config/omarchy/branding/about.txt"
 for migration in "$OMARCHY_PATH"/migrations/*.sh; do
 	touch "$HOME/.local/state/omarchy/migrations/${migration##*/}"
 done
-# Neovim is not part of the lean install; use vim until it is.
+# Neovim is not part of the lean install; until it is, use vim, or the nano that
+# every Gentoo install starts with.
 if ! command -v nvim >/dev/null && [[ ! -e $HOME/.local/state/omarchy/defaults/editor ]]; then
-	echo vim >"$HOME/.local/state/omarchy/defaults/editor"
+	editor=nano
+	command -v vim >/dev/null && editor=vim
+	echo "$editor" >"$HOME/.local/state/omarchy/defaults/editor"
 fi
 
 if [[ ! -e $HOME/.XCompose ]] || ((force)); then

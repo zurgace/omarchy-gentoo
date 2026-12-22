@@ -24,6 +24,8 @@ KEYWORDS="~amd64"
 # their own (omarchy-screensaver, omarchy-themes-backgrounds).
 # ffmpeg: the shell sizes the wallpaper with ffprobe (the lean patch; upstream
 # uses ImageMagick) so it is decoded at screen size, not native.
+# qtimageformats: most of the themes' wallpapers are WebP, which Qt can't read
+# without it.
 RDEPEND="
 	app-misc/brightnessctl
 	app-misc/fastfetch
@@ -33,6 +35,7 @@ RDEPEND="
 	app-portage/gentoo-update
 	app-portage/portage-utils
 	dev-lang/perl
+	dev-qt/qtimageformats:6
 	dev-vcs/git
 	gnome-base/dconf
 	gnome-base/gnome-keyring
@@ -148,8 +151,8 @@ src_install() {
 	insinto /usr/share/xdg-terminal-exec
 	doins default/xdg-terminal-exec/hyprland-xdg-terminals.list
 
-	# SDDM greeter theme and compositor config. Activated by copying
-	# /usr/share/omarchy-openrc/sddm/10-omarchy.conf into /etc/sddm.conf.d.
+	# SDDM greeter theme and compositor config. install.sh activates it, by
+	# copying 10-omarchy.conf into /etc/sddm.conf.d.
 	insinto /usr/share/sddm/themes
 	doins -r default/sddm/omarchy
 	insinto /usr/share/sddm
@@ -223,9 +226,11 @@ pkg_postinst() {
 	elog "under ~/.local/state/omarchy-openrc/, and seeds Omarchy's user configs."
 	elog "Session log: ~/.local/state/omarchy-openrc/session.log"
 	elog
-	elog "Omarchy's login screen: copy /usr/share/omarchy-openrc/sddm/10-omarchy.conf"
-	elog "into /etc/sddm.conf.d/. If it ever fails to come up, log in on a TTY"
-	elog "(Ctrl+Alt+F3) and run omarchy-session."
+	elog "Omarchy's login screen: bash /var/db/repos/omarchy-gentoo/install.sh sets it"
+	elog "up. Copying 10-omarchy.conf into /etc/sddm.conf.d/ alone isn't enough on a new"
+	elog "system: the page has no list of users, and logs in the one SDDM remembers."
+	elog "If it ever fails to come up, log in on a TTY (Ctrl+Alt+F3) and run"
+	elog "omarchy-session."
 }
 
 pkg_postrm() {
