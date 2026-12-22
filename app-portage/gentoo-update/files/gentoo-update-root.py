@@ -48,7 +48,7 @@ import time
 import traceback
 from pathlib import Path
 
-VERSION = "1.2.3"
+VERSION = "1.2.4"
 
 
 def _path(var, default):
@@ -696,12 +696,12 @@ def why_not_resumable(sb, fingerprint):
 # --- the update job --------------------------------------------------------
 
 def failures_in(text):
-    """cpvs from emerge --keep-going's "The following packages have failed" list."""
+    """cpvs from emerge --keep-going's list of failed packages (Scheduler.py)."""
     out = []
     block = False
     for line in text.splitlines():
         plain = re.sub(r"\x1b\[[0-9;]*m", "", line)
-        if "The following packages have failed to build" in plain:
+        if re.search(r"The following (package has|\d+ packages have) failed to build", plain):
             block = True
             continue
         if block:
@@ -1921,7 +1921,7 @@ def main(argv):
     ap = argparse.ArgumentParser(prog="gentoo-update-root", description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="verb", required=True)
     p = sub.add_parser("check", help="sync if due and refresh the update list (background)")
-    p.add_argument("--auto", action="store_true", help="the tray's periodic check: sync at most daily")
+    p.add_argument("--auto", action="store_true", help="the service's hourly check: sync at most daily")
     p = sub.add_parser("sync", help="sync the repositories now")
     p.add_argument("--force", action="store_true")
     sub.add_parser("plan", help="refresh the update list")

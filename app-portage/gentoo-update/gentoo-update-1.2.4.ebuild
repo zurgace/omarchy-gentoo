@@ -48,9 +48,9 @@ src_install() {
 	# Tray icons: flat for the item's IconThemePath (Quickshell hands it to Qt
 	# as a fallback search path), and in the icon theme for other hosts.
 	insinto /usr/share/gentoo-update/icons
-	doins "${FILESDIR}"/icons/*.svg
+	doins "${FILESDIR}"/icons/*-symbolic.svg
 	insinto /usr/share/icons/hicolor/scalable/apps
-	doins "${FILESDIR}"/icons/hicolor/scalable/apps/*.svg
+	doins "${FILESDIR}"/icons/*.svg
 
 	domenu "${FILESDIR}"/gentoo-update.desktop
 
@@ -70,40 +70,8 @@ pkg_postinst() {
 		elog "  rc-service gentoo-update start"
 		elog "The tray icon starts with your next Omarchy session; to start it"
 		elog "now, run as yourself: setsid -f gentoo-update tray"
+	else
+		elog "The service and the tray icon keep running the old version until you"
+		elog "run \`rc-service gentoo-update restart\` and log out and back in."
 	fi
-	local v
-	for v in ${REPLACING_VERSIONS}; do
-		ver_test "${v}" -lt 1.1.0 || continue
-		elog "gentoo-update no longer has a passwordless sudo rule: the update"
-		elog "window asks for your password, and the gentoo-update service now"
-		elog "checks for updates in the background. To switch over, restart the"
-		elog "service, then the tray icon (or log out and back in):"
-		elog "  rc-service gentoo-update restart"
-		if [[ -e ${EROOT}/etc/sudoers.d/gentoo-update ]]; then
-			ewarn "${EROOT}/etc/sudoers.d/gentoo-update was changed after 1.0 installed it,"
-			ewarn "so Portage left it in place. Remove it to drop that passwordless rule."
-		fi
-		break
-	done
-	for v in ${REPLACING_VERSIONS}; do
-		ver_test "${v}" -lt 1.2.0 || continue
-		elog "When emerge can't calculate the update, the update window now offers"
-		elog "the package.use lines that fix it, and the service checks again soon"
-		elog "after /etc/portage changes. To switch the service over:"
-		elog "  rc-service gentoo-update restart"
-		break
-	done
-	for v in ${REPLACING_VERSIONS}; do
-		ver_test "${v}" -lt 1.2.1 || continue
-		elog "The tray icon now also flags updates that emerge skips over a dependency"
-		elog "conflict (before, it called those runs fine). The running tray icon is"
-		elog "the old one until you log out and back in."
-		break
-	done
-	for v in ${REPLACING_VERSIONS}; do
-		ver_test "${v}" -lt 1.2.2 || continue
-		elog "After an update, the update window now offers to remove old"
-		elog "distribution kernels from /boot and /lib/modules (depclean leaves them)."
-		break
-	done
 }

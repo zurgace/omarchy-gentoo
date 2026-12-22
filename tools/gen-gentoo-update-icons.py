@@ -7,10 +7,8 @@ Symbols Nerd Font (nf-linux-gentoo, U+F30D).
 Tray icons are "-symbolic" SVGs in one flat color, which the Omarchy bar
 recolors to the theme's foreground; each state is told apart by the shape of
 its badge (bottom right), not by color. A masked ring of empty space separates
-the badge from the logo. They are written flat (<name>.svg, for the item's
-IconThemePath: Quickshell hands that to Qt as a fallback search path, which
-only looks for flat files) and under hicolor/scalable/apps for the icon theme.
-The app icon (launcher, notifications) is the glyph on Gentoo purple.
+the badge from the logo. The app icon (launcher, notifications) is the glyph on
+Gentoo purple.
 """
 
 import sys
@@ -126,14 +124,10 @@ def app_icon(d):
 
 def main(outdir):
     outdir = Path(outdir)
-    scalable = outdir / "hicolor" / "scalable" / "apps"
-    scalable.mkdir(parents=True, exist_ok=True)
     d = glyph_outline()
     for name, badge in STATES.items():
-        svg = tray_icon(d, badge)
-        (outdir / f"{name}.svg").write_text(svg)
-        (scalable / f"{name}.svg").write_text(svg)
-    (scalable / "gentoo-update.svg").write_text(app_icon(d))
+        (outdir / f"{name}.svg").write_text(tray_icon(d, badge))
+    (outdir / "gentoo-update.svg").write_text(app_icon(d))
     return 0
 
 

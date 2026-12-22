@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """Tests for gentoo-update's `fix-list` / `fix-apply` (the root helper), and
 for how it reads the updates emerge skips over a dependency conflict (also
-from the update logs in /var/log/gentoo-update).
+from the update logs in /var/log/gentoo-update) and the packages that failed.
 
   tools/test-gentoo-update-fix.py          # parsing and applying, instant
   tools/test-gentoo-update-fix.py --live   # also: break a copy of /etc/portage the way
@@ -15,6 +15,7 @@ import importlib.machinery
 import importlib.util
 import os
 import shutil
+import signal
 import sys
 import tempfile
 from pathlib import Path
@@ -177,6 +178,32 @@ for log in logs:
             assert s["missing"] and not s["use"], (log, s)
 print(f"ok: skipped updates, {len(logs)} update logs "
       f"({sum('skipped due to' in x.read_text(errors='replace') for x in logs)} with the warning)")
+
+# --- failures_in: the lines Portage 3.0.83's Scheduler.py prints -----------------
+
+FAILED = """\
+\x1b[31;01m * \x1b[39;49;00m
+\x1b[31;01m * \x1b[39;49;00mThe following 2 packages have failed to build, install, or execute
+\x1b[31;01m * \x1b[39;49;00mpostinst:
+\x1b[31;01m * \x1b[39;49;00m
+\x1b[31;01m * \x1b[39;49;00m (\x1b[32mdev-lang/rust-1.98.1:0/0::gentoo\x1b[39;49;00m, ebuild scheduled for merge), Log file:
+\x1b[31;01m * \x1b[39;49;00m  '\x1b[32m/var/tmp/portage/dev-lang/rust-1.98.1/temp/build.log\x1b[39;49;00m'
+\x1b[31;01m * \x1b[39;49;00m (\x1b[32mmedia-libs/mesa-26.1.8-r1:0/0::gentoo\x1b[39;49;00m, ebuild scheduled for merge) (postinst failed)
+\x1b[31;01m * \x1b[39;49;00m
+
+"""
+assert root.failures_in(FAILED) == ["dev-lang/rust-1.98.1", "media-libs/mesa-26.1.8-r1"], root.failures_in(FAILED)
+ONE = FAILED.replace("The following 2 packages have", "The following package has").split("\x1b[31;01m * \x1b[39;49;00m (\x1b[32mmedia")[0]
+assert root.failures_in(ONE) == ["dev-lang/rust-1.98.1"], root.failures_in(ONE)
+assert root.failures_in(SKIPPED) == []
+
+# --- run_with_spinner: more output than a pipe holds must not hang the window ----
+
+signal.alarm(30)
+rc, out = user.run_with_spinner("", [sys.executable, "-c", "print('y' * 100_000)"])
+signal.alarm(0)
+assert (rc, len(out)) == (0, 100_001), (rc, len(out))
+print("ok: failed packages, long output")
 
 # --- live: the way lutris once broke the update, found again from scratch --------
 

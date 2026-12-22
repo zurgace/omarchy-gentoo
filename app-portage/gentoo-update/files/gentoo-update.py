@@ -28,17 +28,19 @@ import json
 import os
 import re
 import select
+import shlex
 import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import termios
 import threading
 import time
 import tty
 from pathlib import Path
 
-VERSION = "1.2.3"
+VERSION = "1.2.4"
 
 STATE_DIR = Path(os.environ.get("GENTOO_UPDATE_STATE_DIR") or "/var/lib/gentoo-update")
 RUN_DIR = Path(os.environ.get("GENTOO_UPDATE_RUN_DIR") or "/run/gentoo-update")
@@ -360,18 +362,21 @@ def header():
 
 def run_with_spinner(label, cmd):
     """Run cmd quietly, showing a spinner; returns (returncode, output)."""
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    frames = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
-    i = 0
-    tty_out = sys.stdout.isatty()
-    while p.poll() is None:
+    # Into a file: a pipe nobody reads until the end blocks cmd once it is full (64 KiB).
+    with tempfile.TemporaryFile("w+", errors="replace") as out:
+        p = subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT)
+        frames = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+        i = 0
+        tty_out = sys.stdout.isatty()
+        while p.poll() is None:
+            if tty_out:
+                print(f"\r  {frames[i % len(frames)]} {label}", end="", flush=True)
+            i += 1
+            time.sleep(0.1)
         if tty_out:
-            print(f"\r  {frames[i % len(frames)]} {label}", end="", flush=True)
-        i += 1
-        time.sleep(0.1)
-    if tty_out:
-        print("\r\x1b[2K", end="", flush=True)
-    return p.returncode, p.stdout.read()
+            print("\r\x1b[2K", end="", flush=True)
+        out.seek(0)
+        return p.returncode, out.read()
 
 
 # --- the progress view ------------------------------------------------------
@@ -593,10 +598,9 @@ def news_step():
     if len(items) > 6:
         print(f"  {DIM}... and {len(items) - 6} older{RESET}")
     if ask("Read them now? (they are marked as read)", default=False):
-        pager = os.environ.get("PAGER") or "less"
         cmd = helper_cmd(["news-read"])
         reader = subprocess.Popen(cmd, stdout=subprocess.PIPE)
-        subprocess.call([pager, "-R"] if pager == "less" else [pager], stdin=reader.stdout)
+        subprocess.call(shlex.split(os.environ.get("PAGER") or "less -R"), stdin=reader.stdout)
         reader.wait()
 
 
