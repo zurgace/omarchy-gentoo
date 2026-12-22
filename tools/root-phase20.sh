@@ -37,7 +37,8 @@ die() {
 step "1/5 Check the backup disk"
 [[ -b $dev && $(lsblk -dno TYPE "$dev") == disk ]] || die "Usage: $0 /dev/sdX (the whole USB disk; see lsblk)"
 [[ $(lsblk -dno TRAN "$dev") == usb ]] || die "$dev isn't a USB disk."
-(($(blockdev --getsize64 "$dev") >= 40 * 10 ** 9)) || die "$dev is under 40 GB; the backup is about 30."
+used=$(df -B1 --output=used / | tail -n 1)
+(($(blockdev --getsize64 "$dev") > used * 5 / 4)) || die "$dev is too small: the laptop's disk holds $((used / 10 ** 9)) GB."
 if lsblk -nro MOUNTPOINTS "$dev" | grep -v '^/mnt/backup$' | grep . >/dev/null; then
 	die "Something on $dev is mounted; unmount it first."
 fi
@@ -57,7 +58,7 @@ fi
 mkdir -p /mnt/backup /mnt/top
 mountpoint -q /mnt/backup || mount -o compress=zstd /dev/mapper/t480-backup /mnt/backup
 
-step "3/5 Snapshot @, @home and @var, and send them (about 30 GB)"
+step "3/5 Snapshot @, @home and @var, and send them"
 mountpoint -q /mnt/top || mount -o subvolid=5 "$p3" /mnt/top
 for s in @ @home @var; do
 	[[ -d /mnt/top/$s.bak ]] || btrfs subvolume snapshot -r "/mnt/top/$s" "/mnt/top/$s.bak"
