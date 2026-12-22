@@ -19,11 +19,12 @@ Quickshell) on Gentoo with OpenRC and elogind, without systemd.
   OpenRC user D-Bus, runs first-login setup, then execs `start-hyprland`.
 - `/usr/libexec/omarchy-openrc/shims`, on the session's PATH only: `uwsm`,
   `uwsm-app`, `systemctl` (subset), `systemd-run`, `systemd-cat`,
-  `systemd-inhibit`, `journalctl` (subset), and `powerprofilesctl` (TLP's `tlpctl`).
+  `systemd-inhibit`, `journalctl` (subset), `powerprofilesctl` (TLP's `tlpctl`),
+  and `folio` (Omarchy 4.6's file manager; opens Thunar).
 - `omarchy-openrc-session-services` replaces Omarchy's systemd user units:
   sleep lock, bt-agent, internal-monitor recovery. It also starts whatever
   other packages put in `/usr/libexec/omarchy-openrc/session.d/` (gentoo-update's
-  tray icon), restarting them if they exit.
+  tray icon), restarting them if they exit (`tools/test-respawn.sh` checks that).
 - The session bus and audio run as OpenRC user services:
   `dbus pipewire pipewire-pulse wireplumber`.
 - `files/omarchy-*-openrc-autostart.patch` is the only change to upstream files

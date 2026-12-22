@@ -1,0 +1,4 @@
+#!/bin/sh
+# Omarchy 4.6 opens folders with its own file manager, Folio, which isn't
+# packaged here; Thunar opens them instead.
+exec thunar "$@"

@@ -15,8 +15,8 @@ SLOT="0"
 KEYWORDS="~amd64"
 
 # Lean core: the desktop, its shell, and what Omarchy's scripts call at runtime.
-# Optional apps (nautilus, neovim, btop, screen recorder, OCR, ...) are left out,
-# and so are the resident extras (see the lean patch): the dock, video
+# Optional apps (neovim, btop, screen recorder, OCR, ...) are left out, and so
+# are the resident extras (see the lean patch): the dock, video
 # backgrounds (owe), input methods (fcitx5), dictation, the herdr server and
 # 4.6's prewarmed hidden browser.
 # foot >= 1.26: Omarchy's theme templates write [colors-dark] sections.
@@ -68,7 +68,6 @@ RDEPEND="
 	sys-power/upower
 	x11-libs/libnotify
 	x11-libs/libxkbcommon[tools]
-	x11-apps/xsetroot
 	x11-misc/xdg-terminal-exec
 	x11-misc/xdg-utils
 	x11-themes/omarchy-themes-backgrounds

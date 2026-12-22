@@ -41,7 +41,7 @@ backup=$state/backup-$(date +%Y%m%d-%H%M%S)
 mkdir -p "$backup"
 (
 	cd "$HOME"
-	for path in .config/hypr .config/hypr-legacy .config/foot .config/alacritty .config/imv \
+	for path in .config/hypr .config/hypr-legacy .config/foot .config/alacritty \
 		.config/btop .config/omarchy .config/wireplumber .XCompose; do
 		if [[ -e $path ]]; then
 			cp -a --parents "$path" "$backup/"
@@ -87,34 +87,25 @@ fi
 
 # 4. Omarchy's user configs (the parts this install uses), state and theme.
 mkdir -p "$HOME/.config"
-for dir in hypr foot omarchy imv btop wireplumber; do
+for dir in hypr foot omarchy btop wireplumber; do
 	mkdir -p "$HOME/.config/$dir"
 	cp -R "$OMARCHY_PATH/config/$dir/." "$HOME/.config/$dir/"
 done
 
-# Omarchy's monitors.lua assumes a HiDPI panel (GDK_SCALE=2). Below 1440 px tall
+# Omarchy's defaults suit a HiDPI panel (GDK_SCALE=2). Below 1440 px tall
 # (this T480's 1366x768, or a 1080p panel) that doubles GTK and XWayland apps.
 panel=
 for modes in /sys/class/drm/card*-eDP-*/modes; do
 	[[ -r $modes ]] && read -r panel <"$modes" && break
 done
 if [[ $panel =~ ^[0-9]+x([0-9]+)$ ]] && ((BASH_REMATCH[1] < 1440)); then
-	sed -i \
-		-e 's/^local omarchy_gdk_scale = .*/local omarchy_gdk_scale = 1/' \
-		-e 's/^local omarchy_monitor_scale = .*/local omarchy_monitor_scale = 1/' \
-		"$HOME/.config/hypr/monitors.lua"
-	log "internal panel is $panel: using 1x scaling"
-fi
+	cat >>"$HOME/.config/hypr/monitors.lua" <<'EOF'
 
-# Nautilus is not part of the lean install; point the file-manager key at Thunar.
-if ! command -v nautilus >/dev/null && command -v thunar >/dev/null &&
-	! grep -q 'omarchy-openrc: file manager' "$HOME/.config/hypr/bindings.lua"; then
-	cat >>"$HOME/.config/hypr/bindings.lua" <<'EOF'
-
--- omarchy-openrc: file manager is Thunar (Nautilus is not installed).
-hl.unbind("SUPER + SHIFT + F")
-o.bind("SUPER + SHIFT + F", "File manager", o.launch("thunar"))
+-- omarchy-openrc: 1x for this low-resolution internal panel.
+hl.env("GDK_SCALE", "1")
+hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1 })
 EOF
+	log "internal panel is $panel: using 1x scaling"
 fi
 
 # Alacritty is not part of the lean install; where it is installed, give it

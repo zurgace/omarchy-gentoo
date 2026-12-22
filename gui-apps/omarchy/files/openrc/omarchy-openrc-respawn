@@ -27,7 +27,8 @@ while kill -0 "$hypr_pid" 2>/dev/null; do
 	# Hyprland and take the child's process group down with it.
 	while kill -0 "$child" 2>/dev/null; do
 		kill -0 "$hypr_pid" 2>/dev/null || stop
-		sleep 2 &
+		# Returns when either one ends; the pause keeps a failing waitpid from spinning.
+		{ waitpid -c 1 "$hypr_pid" "$child" 2>/dev/null; sleep 1; } &
 		wait $!
 	done
 	wait "$child"
