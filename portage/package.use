@@ -1,0 +1,12 @@
+# omarchy-gentoo: USE flags Omarchy needs.
+# The shell needs no X11, i3 or greetd backends; crash-handler pulls in a masked cpptrace.
+gui-apps/quickshell -X -i3 -greetd -crash-handler
+# Omarchy's UI font. Its symbols come from media-fonts/symbols-nerd-font.
+media-fonts/nerdfonts jetbrainsmono -nerdfontssymbolsonly
+# Clipboard history runs under setpriv; the keyboard panel lists layouts with xkbcli.
+sys-apps/util-linux caps
+x11-libs/libxkbcommon tools
+# Thunar without its Xfce panel plugin, which pulls in xfce4-panel.
+xfce-base/thunar -trash-panel-plugin
+# Omarchy's login screen: SDDM on Hyprland, so it needs no X server.
+gui-apps/sddm-gentoo-config custom-compositor

@@ -1,159 +1,269 @@
-# omarchy-gentoo
+# Omarchy on Gentoo
 
-Personal Portage overlay that runs [Omarchy](https://omarchy.org) (Hyprland +
-Quickshell) on Gentoo with OpenRC and elogind, without systemd.
+[Omarchy](https://omarchy.org) is a beautiful, keyboard-driven desktop built on
+Hyprland. It is made for Arch and systemd. This overlay brings it to **Gentoo
+with OpenRC**: no systemd, and Portage does the installing.
+
+![The Omarchy menu open over a sunset wallpaper, on a fresh Gentoo install](docs/desktop.webp)
+
+You get Omarchy 4.6.1 with its bar, menus, 24 themes, lock screen and
+screensaver, plus a Gentoo updater in the tray that can pause a long compile and
+carry on after a reboot.
+
+**On this page:** [Will it work for you?](#will-it-work-for-you) ·
+[Install](#install) · [Your first ten minutes](#your-first-ten-minutes) ·
+[Updating](#updating) · [Make it yours](#make-it-yours) ·
+[If something goes wrong](#if-something-goes-wrong) · [Uninstall](#uninstall)
+
+## Will it work for you?
+
+| | You need |
+|---|---|
+| **System** | A working Gentoo install (the [handbook](https://wiki.gentoo.org/wiki/Handbook:AMD64), up to the first boot) with internet and a user of your own |
+| **Processor** | 64-bit Intel or AMD (`amd64`) |
+| **Init** | OpenRC. It won't work on systemd |
+| **Graphics** | Intel is what it runs on every day. AMD should work the same way. NVIDIA is untested: read [Hyprland's NVIDIA page](https://wiki.hypr.land/Nvidia/) first |
+| **Space and time** | About 5 GB of disk, and an hour on a 2018 laptop with Gentoo's binary packages |
+
+This is one person's daily desktop, on a ThinkPad T480. The installer is tested
+on a clean Gentoo stage3, which is where the picture above comes from. Other
+hardware is new ground, so please
+[open an issue](https://github.com/zurgace/omarchy-gentoo/issues) to say how it went.
+
+## Install
+
+Everything here runs as root, so start with `su -` (or `sudo -i`).
+
+### 1. Bring Gentoo up to date, on a desktop profile
+
+```sh
+eselect profile set default/linux/amd64/23.0/desktop
+emerge --sync
+emerge --ask --update --deep --newuse @world
+```
+
+Already on a desktop profile (`eselect profile show`)? Skip the first line. If
+you make snapshots or backups, now is the moment.
+
+### 2. Add this overlay
+
+```sh
+emerge --ask --noreplace app-eselect/eselect-repository dev-vcs/git
+eselect repository add omarchy-gentoo git https://github.com/zurgace/omarchy-gentoo.git
+emaint sync --repo omarchy-gentoo
+```
+
+### 3. Run the installer
+
+```sh
+bash /var/db/repos/omarchy-gentoo/install.sh
+```
+
+It tells you what it is about to do and asks before it starts. Pressing Enter
+accepts the suggested answer each time. It is [one readable
+script](install.sh), so have a look first if you like:
+`less /var/db/repos/omarchy-gentoo/install.sh`.
+
+| It asks | What to answer |
+|---|---|
+| Your username | The account you'll log in with |
+| Use binary packages? | **Yes**, unless you want to compile it all: on a fresh system, some 320 packages come ready-made and 55 are built here. With **no**, all of them are built, which takes many hours |
+| Use Omarchy's login screen? | **Yes** for a computer with one user. **No** keeps you on the console. If you already use another login manager, it stays and you aren't asked |
+| emerge's list: merge these packages? | **Yes**, then let it build. You can keep using the computer |
+| Take dhcpcd (or another network service) out of startup? | **Yes**: NetworkManager takes over, and two of them would fight |
+| Keyboard layout | `us`, `gb`, `de`, `fr`, ... The login screen uses it too |
+| Let you use sudo? | **Yes**: the update and install menus need it. It always asks for your password |
+
+If it stops halfway, nothing is lost: fix what it shows and run it again.
+
+### 4. Reboot
+
+```sh
+reboot
+```
+
+Type your password at this screen, and Omarchy starts:
+
+![The login screen: GENTOO in Omarchy's lettering above a password box](docs/login.png)
+
+The first login takes a few seconds longer, while it sets up your account.
+
+<details>
+<summary><b>Rather do it by hand?</b> The same steps, without the script</summary>
+
+```sh
+# 1. Repositories
+eselect repository enable guru hyproverlay
+emaint sync --repo guru
+emaint sync --repo hyproverlay
+
+# 2. Portage settings: read them, they are short
+cd /var/db/repos/omarchy-gentoo/portage
+cp package.accept_keywords /etc/portage/package.accept_keywords/omarchy-gentoo
+cp package.use /etc/portage/package.use/omarchy-gentoo
+
+# 3. Omarchy, a file manager and the login screen
+emerge --ask --getbinpkg gui-apps/omarchy xfce-base/thunar gui-apps/sddm gui-libs/display-manager-init
+
+# 4. Services
+rc-update add elogind boot
+for s in dbus NetworkManager bluetooth tlp tlp-pd gentoo-update display-manager; do rc-update add $s default; done
+
+# 5. Login screen. It has no list of users, so SDDM must be told who logs in.
+sed -i 's/^DISPLAYMANAGER=.*/DISPLAYMANAGER="sddm"/' /etc/conf.d/display-manager
+mkdir -p /etc/sddm.conf.d
+cp /usr/share/omarchy-openrc/sddm/10-omarchy.conf /etc/sddm.conf.d/
+printf '[Last]\nSession=/usr/share/wayland-sessions/omarchy.desktop\nUser=YOU\n' > /var/lib/sddm/state.conf
+chown sddm:sddm /var/lib/sddm/state.conf
+
+# 6. You: keyboard layout, sound without crackle, and sudo
+echo 'XKBLAYOUT=us' > /etc/vconsole.conf
+gpasswd -a YOU pipewire
+gpasswd -a YOU wheel
+echo '%wheel ALL=(ALL:ALL) ALL' > /etc/sudoers.d/10-wheel && chmod 440 /etc/sudoers.d/10-wheel
+```
+
+Take any other network service (`dhcpcd`, `net.eth0`, ...) out of startup with
+`rc-update del`. Without the login screen, leave out SDDM and step 5, delete the
+`sddm-gentoo-config` line from `package.use`, and start Omarchy from the console
+with `omarchy-session`.
+
+Building without binary packages on a system that has no desktop yet? Put
+`dev-python/pillow -truetype` in a file in `/etc/portage/package.use/` until it
+is done, to break a build loop.
+
+</details>
+
+## Your first ten minutes
+
+**Super** is the Windows key. Three keys get you everywhere:
+
+| Key | What it does |
+|---|---|
+| **Super + Space** | The Omarchy menu: apps, themes, settings, power |
+| **Super + Return** | A terminal |
+| **Super + K** | Every other key, searchable |
+
+Then, in this order:
+
+1. **Get online.** Wired just works. For Wi-Fi, press Super + Ctrl + N.
+2. **Get a browser.** None is installed. In a terminal:
+   `sudo emerge --ask --getbinpkg www-client/firefox-bin`. After that,
+   Super + Shift + B opens it.
+3. **Pick a theme**: Super + Ctrl + T. Super + Ctrl + Space changes the wallpaper.
+
+More keys worth knowing:
+
+| Key | What it does |
+|---|---|
+| Super + Alt + Space | Apps |
+| Super + 1, 2, 3 ... | Go to that workspace; with Shift, take the window along |
+| Super + arrow keys | Move between windows |
+| Super + W | Close the window |
+| Super + F / Super + T | Full screen / floating |
+| Super + Shift + F | Files |
+| Print | Screenshot |
+| Super + Ctrl + L | Lock |
+| Super + Escape | Suspend, restart, shut down |
+
+[Omarchy's manual](https://learn.omacom.io/2/the-omarchy-manual) covers the
+desktop itself. Where it says `pacman` or `yay`, use `emerge`, or
+Install > Package in the menu, which searches Gentoo's packages.
+
+## Updating
+
+The Gentoo icon in the bar tells you when updates are waiting. Click it, look
+over the list, and say yes. It updates all of Gentoo, Omarchy included.
+
+- **Need to go?** Pause it from the icon's right-click menu, or just shut down.
+  It picks the compile up where it stopped.
+- **Prefer a terminal?** `omarchy update` does the same. So does plain
+  `emerge --sync` and `emerge -uDN @world`; the icon is only a convenience.
+- **Snapshots:** with [snapper](https://wiki.gentoo.org/wiki/Snapper) set up for
+  `/`, each update takes one first.
+
+## Make it yours
+
+Your settings live in `~/.config/hypr` and `~/.config/omarchy`; updates leave
+them alone.
+
+- **Everything too big or too small?** Super + Ctrl + D sets the scale of each screen.
+- **Optional apps** Omarchy has keys or menus for, but that aren't pulled in:
+  `sys-process/btop` (Super + Shift + T), `app-editors/neovim`,
+  `net-misc/chrony` (Update > Time).
+- **Want the dock?** It is off to save memory. Delete `"omarchy.dock"` from
+  `disabledPlugins` in `~/.config/omarchy/shell.json`, then log in again.
+- **Other keyboard variants:** add a line such as `XKBVARIANT=nodeadkeys` to
+  `/etc/vconsole.conf`.
+- **Your own words on the screensaver:** Appearance > Branding > Screensaver.
+
+What else differs from Omarchy on Arch: menu rows that only make sense on Arch
+are hidden, video wallpapers, dictation and Asian input methods are left out,
+and Files opens Thunar. [How it works](docs/how-it-works.md) has the full list
+and the reasons.
+
+## If something goes wrong
+
+**First: get to a console.** Ctrl + Alt + F3 gives you a plain login, whatever
+the desktop is doing.
+
+| What you see | What to do |
+|---|---|
+| emerge: "The following keyword changes" or "USE changes are necessary" | A dependency moved on since this page was tested. `emaint sync --repo omarchy-gentoo` may bring the fix. Otherwise let emerge write the change (`--autounmask-write`, then `dispatch-conf`), run the installer again, and please open an issue |
+| emerge: "circular dependencies" | Run the installer again and say yes to binary packages |
+| A package fails to build | Often too little memory: add `MAKEOPTS="-j2"` to `/etc/portage/make.conf` and run the installer again |
+| No login screen, or it stays black | On the console, log in and type `omarchy-session`. The reason is in `/var/tmp/omarchy-sddm-greeter.log` |
+| The login screen refuses your password | Check that `/var/lib/sddm/state.conf` names your user, and that `XKBLAYOUT` in `/etc/vconsole.conf` is your keyboard |
+| The desktop doesn't start | Look in `~/.local/state/omarchy-openrc/session.log`, and `hyprland.log` next to it |
+| No sound | `rc-status --user` should show dbus, pipewire, pipewire-pulse and wireplumber started. If not: `rc-service --user pipewire start` |
+| No network after the reboot | `nmtui` connects from the console |
+| Something broke in your settings | `/usr/libexec/omarchy-openrc/omarchy-openrc-setup-user --force` starts them afresh. The old ones go to `~/.local/state/omarchy-openrc/backup-...` |
+
+Still stuck? [Open an issue](https://github.com/zurgace/omarchy-gentoo/issues)
+with what you saw, those logs, and the output of `emerge --info`.
+
+## Uninstall
+
+As root:
+
+```sh
+rc-update del display-manager default
+rm /etc/sddm.conf.d/10-omarchy.conf
+emerge --noreplace net-misc/networkmanager app-admin/sudo   # keep your network and sudo
+emerge --deselect gui-apps/omarchy xfce-base/thunar gui-apps/sddm gui-libs/display-manager-init
+emerge --ask --depclean
+rm /etc/portage/package.accept_keywords/omarchy-gentoo /etc/portage/package.use/omarchy-gentoo
+eselect repository remove -f omarchy-gentoo
+```
+
+Read depclean's list before you say yes: it is long, about 370 packages if
+Omarchy was your first desktop. To keep something on it, answer no and run
+`emerge --noreplace` with its name first. The configs you had before Omarchy
+are in `~/.local/state/omarchy-openrc/backup-...`.
+
+## What's in the overlay
 
 | Package | What it is |
 |---|---|
-| `gui-apps/omarchy` | Omarchy's release tree at `/usr/share/omarchy` and `/usr/bin/omarchy-*`, installed the way upstream's Arch packages do, plus the OpenRC compatibility layer in `files/openrc/` |
-| `app-misc/gum-bin` | charmbracelet/gum (upstream binary); Omarchy's TUI prompts need it |
-| `x11-misc/xdg-terminal-exec` | Default-terminal launcher behind Omarchy's `$TERMINAL` |
-| `app-misc/omarchy-screensaver` | omacom/omarchy-screensaver, Omarchy 4.6's native Wayland screensaver (Rust; ttfx effects built in) |
-| `x11-themes/omarchy-themes-backgrounds` | The built-in themes' wallpapers, a package of their own since 4.6 |
-| `app-portage/gentoo-update` | Updater in the style of CachyOS's cachy-update: tray icon, guided update in a terminal, and updates that can be paused and resumed, also across a shutdown |
-| `virtual/notification-daemon` | ::gentoo's virtual plus `gui-apps/omarchy` as a provider (its shell is the notification daemon), so libnotify doesn't keep mako installed |
+| `gui-apps/omarchy` | Omarchy itself, with the layer that replaces systemd |
+| `app-portage/gentoo-update` | The updater and its tray icon |
+| `app-misc/omarchy-screensaver`, `x11-themes/omarchy-themes-backgrounds` | Omarchy's screensaver and wallpapers |
+| `app-misc/gum-bin`, `x11-misc/xdg-terminal-exec` | Small tools Omarchy's scripts use |
+| `virtual/notification-daemon` | Gentoo's own, plus Omarchy as a provider, so no second one is installed |
 
-## OpenRC compatibility layer
+[How it works](docs/how-it-works.md) explains the OpenRC layer, every change to
+Omarchy, and the updater. [Maintaining](docs/maintaining.md) is for working on
+the overlay. Pull requests are welcome.
 
-- `omarchy-session` starts the session in place of `uwsm start`: it joins the
-  OpenRC user D-Bus, runs first-login setup, then execs `start-hyprland`.
-- `/usr/libexec/omarchy-openrc/shims`, on the session's PATH only: `uwsm`,
-  `uwsm-app`, `systemctl` (subset), `systemd-run`, `systemd-cat`,
-  `systemd-inhibit`, `journalctl` (subset), `powerprofilesctl` (TLP's `tlpctl`),
-  and `folio` (Omarchy 4.6's file manager; opens Thunar).
-- `omarchy-openrc-session-services` replaces Omarchy's systemd user units:
-  sleep lock, bt-agent, internal-monitor recovery. It also starts whatever
-  other packages put in `/usr/libexec/omarchy-openrc/session.d/` (gentoo-update's
-  tray icon), restarting them if they exit (`tools/test-respawn.sh` checks that).
-- The session bus and audio run as OpenRC user services:
-  `dbus pipewire pipewire-pulse wireplumber`.
-- `files/omarchy-*-openrc-autostart.patch` is the only change to upstream files
-  that the compatibility layer needs.
+## License
 
-## Gentoo changes to upstream files
+[MIT](LICENSE), like Omarchy itself, with two exceptions: the ebuilds
+(`*.ebuild`) are GPL-2, as is usual for Gentoo, and gentoo-update's icons, drawn
+from the Gentoo logo, are [CC BY-SA 2.5](https://creativecommons.org/licenses/by-sa/2.5/).
+The programs the ebuilds install have licenses of their own.
 
-- `files/omarchy-*-gentoo-menu.patch` (from `tools/gen-menu-patch.py`) hides
-  Arch-only menu rows; `files/openrc/replace/` swaps in Gentoo versions of the
-  update and package scripts, and Omarchy 4.0's grim + slurp screenshot script
-  (4.5's needs Omasnap, which pulls in Qt and Tesseract).
-- Lean (this laptop has 16 GB): `files/omarchy-*-lean.patch` and the ebuild
-  leave out the 4.5/4.6 pieces that would stay in memory all session. The dock is
-  off (`"disabledPlugins": ["omarchy.dock"]` in `shell.json`; delete that entry
-  to bring it back), and with it Super+M (minimized windows wait for the dock);
-  Super+Alt+Space and Apps open the app list instead of the dock's grid. The
-  default bar has no Elsewhen clock (it can still be added). The keyboard
-  widget doesn't start the Python watcher for Fcitx input methods, Super+I and
-  Ctrl+Space (Fcitx) are unbound, the herdr server isn't started, and the theme
-  intro videos (which need owe, the video wallpaper engine) aren't installed.
-  4.6's prewarmed hidden browser isn't started either.
-- System settings from 4.5 that cost no memory: `/etc/sysctl.d/99-omarchy-sysctl.conf`
-  (BBR + fq, reclaim and writeback tuning; its zram swappiness is commented out,
-  so the machine's own setting stays in charge), `90-omarchy-arp.conf`, the
-  kyber I/O scheduler (udev), NetworkManager's connectivity check for captive
-  portals (`/etc/NetworkManager/conf.d/omarchy-connectivity.conf`, which asks
-  ping.omacom.io), and the `omarchy:shift_caps_compose` XKB option in `/etc/xkb`.
-- Login and lock screens, the screensaver and the floating terminals: GENTOO in
-  Omarchy's lettering, from `tools/gen-gentoo-wordmark.py`. The SDDM theme shows
-  `files/gentoo-wordmark.png`; `files/gentoo-wordmark.txt` replaces Omarchy's
-  `logo.txt`, which Omarchy's floating terminals print on top and the first
-  login copies to `~/.config/omarchy/branding/screensaver.txt` (Appearance >
-  Branding > Screensaver > Restore Default copies it again).
-  4.6 replaced SDDM with greetd and dropped its theme; this port keeps SDDM and
-  carries 4.5.0's theme in `files/sddm/`.
-  `files/omarchy-*-sddm-style-lock.patch` makes the lock screen draw the same
-  page with the theme's images (so it doesn't keep the wallpaper decoded
-  either). `tools/test-lock-view.sh` checks and renders the installed lock
-  screen without locking the session.
-- `files/omarchy-*-dual-battery.patch`, for the T480's two batteries: each gets
-  its own bar widget, with its own icon, open mark and popup: `omarchy.power`
-  for the internal one (BAT0) and a new `omarchy.power-2` for the removable one
-  (BAT1), which hides when there is no second battery. `omarchy-battery-status
-  --shell BATn` reports one battery for its popup; without a name, two
-  batteries are reported together (the Super+Ctrl+Alt+B notification), not
-  only the first. A `shell.json` of your own needs `{ "id": "omarchy.power-2" }`
-  after `omarchy.power`; the default one has it. The patch updates upstream's
-  tests to match; `tools/test-power-icons.sh` renders the widgets and their
-  popups offscreen against the live batteries.
-
-## gentoo-update
-
-`app-portage/gentoo-update` replaces Omarchy's updater (`omarchy-update`,
-Update > Omarchy, the bar's update icon).
-
-- **Tray icon** (`gentoo-update tray`, a StatusNotifierItem with the Gentoo
-  logo): up to date, N updates, checking, updating, paused, or needs attention,
-  with a notification when updates turn up. Needs attention also covers the
-  updates emerge leaves out while exiting 0: over a flag conflict, or over a
-  dependency no repository has (e.g. one Gentoo renamed under an ebuild here,
-  which makes emerge drop the rest of the update too). Left click opens the
-  update window, middle click checks now, right click has the menu (pending
-  list, pause, resume, discard, log). It runs nothing as root itself: the
-  `gentoo-update` OpenRC service checks hourly (syncing at most once a day), and
-  does its "check now" and "pause".
-- **Update window** (`gentoo-update`, in foot): Arch-Update's `==>` steps: sync,
-  Gentoo news, the package list (binary or compile, with build times from this
-  machine's emerge.log, or a `?` guess from the source size), Proceed? [Y/n],
-  emerge, then config files (dispatch-conf), depclean (asks first),
-  @preserved-rebuild, services to restart, and a reboot notice for a new kernel.
-  It asks for your password (sudo) when it first needs root, and keeps sudo's
-  trust in that window fresh until it closes, so a long compile doesn't mean
-  typing it again for the steps after it. Watching a running update and
-  pausing it need no password.
-- **Root helper** (`/usr/libexec/gentoo-update/gentoo-update-root`): the only
-  part that runs as root. The update window runs it through sudo, with your
-  password; there is no passwordless sudo rule. The `gentoo-update` OpenRC
-  service runs it as a daemon (under supervise-daemon) that checks for updates
-  and takes the tray's two requests, "check" and "pause", from a FIFO
-  (`/run/gentoo-update/requests`, root:wheel 0620); nothing else written there
-  is acted on. It runs the update as a background job in its own cgroup
-  (`/sys/fs/cgroup/gentoo-update`) and keeps state in `/var/lib/gentoo-update`,
-  logs in `/var/log/gentoo-update`.
-- **Pause and resume**: pausing (Ctrl+C in the window, the tray menu, or
-  shutting down, via the `gentoo-update` OpenRC service) lets a merge in
-  progress finish, then interrupts emerge like Ctrl+C. The package being
-  compiled keeps its build directory. Resuming finishes that package with
-  `ebuild <ebuild> merge`, which reloads its saved environment and lets make or
-  ninja carry on from the objects already built, then reruns the
-  `emerge -uDN @world`. emerge can't resume it itself: its setup phase
-  overwrites the saved environment. A saved build is started over instead if
-  packages were merged or unmerged in the meantime, its USE flags or ebuild
-  changed, or a newer version replaced it. After a power loss, the service's
-  boot hook marks the job paused, and resuming repairs half-done merges first.
-- A snapper snapshot of / is taken before each @world update, as before.
-
-`tools/gen-gentoo-update-icons.py` draws the tray icons from the Nerd Font's
-Gentoo glyph; `tools/test-gentoo-update-tray.sh` renders the running tray item
-offscreen through Quickshell's tray client.
-
-## Workflow
-
-Edit here, commit, then copy the overlay to the root-owned location Portage
-reads (Portage runs ebuild code as root, so it must not be user-writable):
-
-    sudo bash tools/sync-to-system.sh
-    sudo emerge -1 gui-apps/omarchy
-
-To move to a new Omarchy release, copy the ebuild to the new version and bring
-its five patches along (the ebuild names them by the release they were made
-for): regenerate the menu patch with `tools/gen-menu-patch.py`, which fails if
-a menu row it hides was renamed, and rebase the autostart, lock-screen,
-dual-battery and lean patches onto the new tree. Run upstream's own tests
-(`test/shell.d`) against the installed image (`ebuild ... install`, with
-`test/` and `etc/` copied in), since `src_prepare` changes files too. They
-then differ from a pristine tree only where this port means to: `menu-test`
-(the hidden dock and crash-capture rows), `i18n-test` (the lock strings the
-Gentoo lock page doesn't show), `lock-poster-test` (no wallpaper on the lock
-page), `lock-fingerprint-indicator-test` (upstream's lock page shrinks long
-passwords' dots; the Gentoo page stops them at the box) and
-`hyprland-jis-bindings-test` (no Fcitx Ctrl+Space). Don't run the whole suite
-with your real HOME: some tests write to it (bar-test rewrites shell.json). Then review the release's new
-`migrations/` by hand: nothing here runs them (upstream's `omarchy-update`
-does, and stops at the first that fails, as the many that call pacman would).
-Run the ones that apply as yourself, after the install, and mark each as done
-with `touch ~/.local/state/omarchy/migrations/<name>.sh`.
-
-`tools/root-phase*.sh` are the one-time scripts each change to this laptop was
-installed with (their output is in `tools/logs/`, which git ignores). They are
-a record: don't run an old one again, as it would redo that day's cleanup
-against today's system (phase 5 removes every kernel but the running one and
-the fallback of that day).
+This is a community project, not affiliated with Gentoo or Omarchy. The Gentoo
+name and logo are trademarks of the Gentoo Foundation. Thanks to
+[Omarchy](https://github.com/omacom/omarchy),
+[hyproverlay](https://codeberg.org/hyproverlay/hyproverlay) and
+[GURU](https://wiki.gentoo.org/wiki/Project:GURU).

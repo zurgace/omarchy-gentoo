@@ -1,0 +1,13 @@
+# omarchy-gentoo: what Omarchy needs from the testing branch (~amd64).
+*/*::omarchy-gentoo ~amd64
+# Hyprland and its libraries.
+*/*::hyproverlay ~amd64
+dev-cpp/sdbus-c++ ~amd64
+# From GURU, only what Omarchy uses.
+app-misc/brightnessctl::guru ~amd64
+gui-apps/quickshell::guru ~amd64
+gui-apps/wtype::guru ~amd64
+media-fonts/nerdfonts::guru ~amd64
+media-fonts/twemoji::guru ~amd64
+# From Gentoo itself.
+net-wireless/bluez-tools ~amd64
