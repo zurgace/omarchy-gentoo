@@ -91,7 +91,7 @@ CRATES="
 	xkeysym@0.2.1
 "
 
-# The ttfx library, pinned by Cargo.lock to tag v0.5.1 (app-misc/ttfx's version).
+# The ttfx library, pinned by Cargo.lock to tag v0.5.1.
 declare -A GIT_CRATES=(
 	[ttfx]='https://github.com/omacom/ttfx;14ed2742596f0056b13e25d14a83ea851adc2294;ttfx-%commit%'
 )

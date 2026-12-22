@@ -10,7 +10,6 @@ Quickshell) on Gentoo with OpenRC and elogind, without systemd.
 | `x11-misc/xdg-terminal-exec` | Default-terminal launcher behind Omarchy's `$TERMINAL` |
 | `app-misc/omarchy-screensaver` | omacom/omarchy-screensaver, Omarchy 4.6's native Wayland screensaver (Rust; ttfx effects built in) |
 | `x11-themes/omarchy-themes-backgrounds` | The built-in themes' wallpapers, a package of their own since 4.6 |
-| `app-misc/ttfx` | omacom-io/ttfx, the Rust port of TerminalTextEffects that drew 4.5's screensaver; nothing needs it since 4.6 |
 | `app-portage/gentoo-update` | Updater in the style of CachyOS's cachy-update: tray icon, guided update in a terminal, and updates that can be paused and resumed, also across a shutdown |
 | `virtual/notification-daemon` | ::gentoo's virtual plus `gui-apps/omarchy` as a provider (its shell is the notification daemon), so libnotify doesn't keep mako installed |
 
