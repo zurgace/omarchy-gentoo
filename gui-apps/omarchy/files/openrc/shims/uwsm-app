@@ -3,7 +3,7 @@
 # uwsm puts every app in its own systemd scope or service. Without systemd the
 # app simply runs in the session: scope mode execs in place (the caller decides
 # whether to background it), service mode detaches.
-#   uwsm-app [-s slice] [-t scope|service] [-a name] [-u unit] [-d desc] [-T] [--] cmd [args...]
+#   uwsm-app [-s slice] [-t scope|service] [-a name] [-u unit] [-d desc] [-p prop=value] [-T] [--] cmd [args...]
 
 type=scope
 terminal=0
@@ -13,7 +13,8 @@ while (($#)); do
 	# `shift 2 || shift`: an option given last, without its value, must not
 	# leave the loop spinning.
 	-t) type=${2:-scope}; shift 2 || shift ;;
-	-s | -a | -u | -d) shift 2 || shift ;;
+	# -p unit property (4.6: OOMPolicy=continue): a systemd scope setting, moot here.
+	-s | -a | -u | -d | -p) shift 2 || shift ;;
 	-T) terminal=1; shift ;;
 	-*) shift ;;
 	*) break ;;
