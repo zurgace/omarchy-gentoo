@@ -9,7 +9,7 @@
 #   who can't read /run/chrony/chronyd.pid (ntp:ntp 0750); as root it's fine.
 # Every step is idempotent, so it is safe to re-run after a failure.
 #
-#   sudo bash ~/src/omarchy-gentoo/tools/root-phase18.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase18.log
+#   sudo bash ~/src/omarchy-gentoo/tools/t480/root-phase18.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase18.log
 
 set -euo pipefail
 

@@ -15,7 +15,7 @@
 # - dracut adds its crypt module and dm_crypt to the initramfs.
 # Every step is idempotent, so it is safe to re-run after a failure.
 #
-#   sudo bash ~/src/omarchy-gentoo/tools/root-phase21.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase21.log
+#   sudo bash ~/src/omarchy-gentoo/tools/t480/root-phase21.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase21.log
 
 set -euo pipefail
 

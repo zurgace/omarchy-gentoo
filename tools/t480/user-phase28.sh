@@ -10,7 +10,7 @@
 #   which adds omarchy-browser.desktop: you declined Omarchy's browser routing).
 # - Reloads Hyprland and restarts the Omarchy shell, then checks both.
 #
-#   bash ~/src/omarchy-gentoo/tools/user-phase28.sh
+#   bash ~/src/omarchy-gentoo/tools/t480/user-phase28.sh
 
 set -euo pipefail
 trap 'printf "\n\033[1;31m==> Stopped at line %s: %s\033[0m\n" "$LINENO" "$BASH_COMMAND" >&2' ERR

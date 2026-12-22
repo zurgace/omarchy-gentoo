@@ -3,7 +3,7 @@
 # logs for troubleshooting, and turn Omarchy's login screen back on.
 # Every step is idempotent, so it is safe to re-run after a failure.
 #
-#   sudo bash ~/src/omarchy-gentoo/tools/root-phase3.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase3.log
+#   sudo bash ~/src/omarchy-gentoo/tools/t480/root-phase3.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase3.log
 
 set -euo pipefail
 
@@ -23,7 +23,7 @@ snapper --config root create --cleanup-algorithm number --print-number \
 	--description "before omarchy-gentoo phase 3"
 
 step "2/5 Update the overlay copy (omarchy-4.0.4-r2)"
-bash "$here/sync-to-system.sh"
+bash "$here/../sync-to-system.sh"
 
 step "3/5 Install omarchy-4.0.4-r2: apps-menu PATH fix, session and login-screen logs"
 emerge --ask --verbose --oneshot gui-apps/omarchy

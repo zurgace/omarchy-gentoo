@@ -3,7 +3,7 @@
 # updates and About) and clean out what this laptop no longer needs.
 # Every step is idempotent, so it is safe to re-run after a failure.
 #
-#   sudo bash ~/src/omarchy-gentoo/tools/root-phase5.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase5.log
+#   sudo bash ~/src/omarchy-gentoo/tools/t480/root-phase5.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase5.log
 
 set -euo pipefail
 
@@ -26,7 +26,7 @@ snapper --config root create --cleanup-algorithm number --print-number \
 df -h / | tail -n 1
 
 step "2/9 Update the overlay copy and install omarchy-4.0.4-r4 (adds fastfetch for About)"
-bash "$here/sync-to-system.sh"
+bash "$here/../sync-to-system.sh"
 emerge --ask --verbose --oneshot gui-apps/omarchy
 
 step "3/9 USE changes: no X11 login screen, no modem support, Thunar without the XFCE panel plugin"

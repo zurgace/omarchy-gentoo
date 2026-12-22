@@ -8,7 +8,7 @@
 #   on a trailing option, alacritty config only where alacritty is installed).
 # Every step is idempotent, so it is safe to re-run after a failure.
 #
-#   sudo bash ~/src/omarchy-gentoo/tools/root-phase16.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase16.log
+#   sudo bash ~/src/omarchy-gentoo/tools/t480/root-phase16.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase16.log
 
 set -euo pipefail
 
@@ -29,7 +29,7 @@ snapper --config root create --cleanup-algorithm number --print-number \
 	--description "before omarchy-gentoo phase 16"
 
 step "2/5 Update the overlay copy (gentoo-update-1.2.1, omarchy-4.0.4-r10)"
-bash "$here/sync-to-system.sh"
+bash "$here/../sync-to-system.sh"
 
 step "3/5 Install gentoo-update-1.2.1 and omarchy-4.0.4-r10"
 emerge --ask --verbose --oneshot app-portage/gentoo-update gui-apps/omarchy

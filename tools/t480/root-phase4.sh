@@ -3,7 +3,7 @@
 # need ([colors-dark] sections); Gentoo's stable foot is 1.24.
 # Every step is idempotent, so it is safe to re-run after a failure.
 #
-#   sudo bash ~/src/omarchy-gentoo/tools/root-phase4.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase4.log
+#   sudo bash ~/src/omarchy-gentoo/tools/t480/root-phase4.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase4.log
 
 set -euo pipefail
 
@@ -23,7 +23,7 @@ snapper --config root create --cleanup-algorithm number --print-number \
 	--description "before omarchy-gentoo phase 4"
 
 step "2/4 Update the overlay copy (omarchy-4.0.4-r3)"
-bash "$here/sync-to-system.sh"
+bash "$here/../sync-to-system.sh"
 
 step "3/4 Accept foot from ~amd64 (Omarchy's themes need >= 1.26; stable is 1.24)"
 keywords=/etc/portage/package.accept_keywords/omarchy-gentoo

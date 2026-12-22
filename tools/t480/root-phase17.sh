@@ -19,7 +19,7 @@
 # - eclean-dist --deep: sources that installed versions no longer need.
 # Every step is idempotent, so it is safe to re-run after a failure.
 #
-#   sudo bash ~/src/omarchy-gentoo/tools/root-phase17.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase17.log
+#   sudo bash ~/src/omarchy-gentoo/tools/t480/root-phase17.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase17.log
 
 set -euo pipefail
 
@@ -71,7 +71,7 @@ emerge --ask --depclean ||
 	echo "depclean can't run until the pending update is done; the update window offers it afterwards."
 
 step "5/8 Update the overlay copy and install gentoo-update-1.2.2"
-bash "$here/sync-to-system.sh"
+bash "$here/../sync-to-system.sh"
 emerge --ask --verbose --oneshot app-portage/gentoo-update
 # A running update is left alone by a restart (it only pauses one at shutdown).
 if rc-service -q gentoo-update status; then

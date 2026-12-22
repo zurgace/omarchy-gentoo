@@ -26,7 +26,7 @@
 #
 # Run it with sudo (step 2 already ran on 2026-12-10 06:11 via pkexec and
 # restored sudo; re-running it is harmless):
-#   sudo bash ~/src/omarchy-gentoo/tools/root-phase25.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase25.log
+#   sudo bash ~/src/omarchy-gentoo/tools/t480/root-phase25.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase25.log
 
 set -euo pipefail
 # set -e stops without a word (the first two runs ended that way, after step
@@ -88,7 +88,7 @@ else
 fi
 
 step "3/7 Update the overlay copy (ttfx-0.5.1, omarchy-4.5.0-r2, gentoo-update-1.2.3)"
-bash "$here/sync-to-system.sh"
+bash "$here/../sync-to-system.sh"
 
 step "4/7 Install ttfx, omarchy-4.5.0-r2 and gentoo-update-1.2.3"
 "$guard" pause

@@ -13,7 +13,7 @@
 # Nothing is compiled or installed. To undo: delete the two files written
 # below and reboot.
 #
-#   sudo bash ~/src/omarchy-gentoo/tools/root-phase15.sh
+#   sudo bash ~/src/omarchy-gentoo/tools/t480/root-phase15.sh
 
 set -euo pipefail
 
@@ -29,7 +29,7 @@ step() {
 step "1/3 zswap (zstd) and MGLRU thrashing protection, at every boot"
 cat >/etc/local.d/ram.start <<'EOF'
 #!/bin/sh
-# tools/root-phase15.sh in omarchy-gentoo: compress cold memory before it
+# tools/t480/root-phase15.sh in omarchy-gentoo: compress cold memory before it
 # reaches swap, and OOM-kill one process instead of thrashing.
 # The compressor goes first: enabling zswap loads it (zstd is a module).
 echo zstd >/sys/module/zswap/parameters/compressor
@@ -41,7 +41,7 @@ chmod 755 /etc/local.d/ram.start
 
 step "2/3 vm.swappiness"
 cat >/etc/sysctl.d/70-ram.conf <<'EOF'
-# tools/root-phase15.sh in omarchy-gentoo: zswap makes swapping idle memory
+# tools/t480/root-phase15.sh in omarchy-gentoo: zswap makes swapping idle memory
 # cheap, so weigh it equally with dropping file cache.
 vm.swappiness=100
 EOF

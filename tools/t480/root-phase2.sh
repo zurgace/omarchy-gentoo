@@ -3,7 +3,7 @@
 # Omarchy's login screen, battery care, and removal of the pre-Omarchy tools.
 # Every step is idempotent, so it is safe to re-run after a failure.
 #
-#   sudo bash ~/src/omarchy-gentoo/tools/root-phase2.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase2.log
+#   sudo bash ~/src/omarchy-gentoo/tools/t480/root-phase2.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase2.log
 
 set -euo pipefail
 
@@ -23,7 +23,7 @@ snapper --config root create --cleanup-algorithm number --print-number \
 	--description "before omarchy-gentoo phase 2"
 
 step "2/7 Update the overlay copy (omarchy-4.0.4-r1, notification-daemon virtual)"
-bash "$here/sync-to-system.sh"
+bash "$here/../sync-to-system.sh"
 
 step "3/7 USE flags: setpriv for clipboard history, xkbcli for keyboard layouts"
 use_file=/etc/portage/package.use/omarchy

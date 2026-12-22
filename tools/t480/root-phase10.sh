@@ -26,7 +26,7 @@
 # gvfs, tumbler and a few small packages. Plug in the charger.
 # Every step is idempotent, so it is safe to re-run after a failure.
 #
-#   sudo bash ~/src/omarchy-gentoo/tools/root-phase10.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase10.log
+#   sudo bash ~/src/omarchy-gentoo/tools/t480/root-phase10.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase10.log
 
 set -euo pipefail
 

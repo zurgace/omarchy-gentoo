@@ -6,12 +6,12 @@
 #   laptop.
 # - Read-only snapshots of @, @home and @var (a consistent copy while the
 #   system runs), sent to it; @snapshots (snapper's history) is not.
-# - Copies the ESP, the plan and tools/live-encrypt.sh, which Stage 2 runs
+# - Copies the ESP, the plan and tools/t480/live-encrypt.sh, which Stage 2 runs
 #   from this disk.
 # Every step is idempotent, so it is safe to re-run after a failure.
 #
 #   lsblk -o NAME,SIZE,MODEL,TRAN     # the USB disk, e.g. sda
-#   sudo bash ~/src/omarchy-gentoo/tools/root-phase20.sh /dev/sdX 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase20.log
+#   sudo bash ~/src/omarchy-gentoo/tools/t480/root-phase20.sh /dev/sdX 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase20.log
 
 set -euo pipefail
 

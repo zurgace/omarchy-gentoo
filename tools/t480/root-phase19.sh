@@ -8,7 +8,7 @@
 # - xdg-terminal-exec 0.14.4: double-forks its cache write.
 # Every step is idempotent, so it is safe to re-run after a failure.
 #
-#   sudo bash ~/src/omarchy-gentoo/tools/root-phase19.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase19.log
+#   sudo bash ~/src/omarchy-gentoo/tools/t480/root-phase19.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase19.log
 
 set -euo pipefail
 
@@ -28,7 +28,7 @@ snapper --config root create --cleanup-algorithm number --print-number \
 	--description "before omarchy-gentoo phase 19"
 
 step "2/3 Update the overlay copy (omarchy-4.0.6, xdg-terminal-exec-0.14.4)"
-bash "$here/sync-to-system.sh"
+bash "$here/../sync-to-system.sh"
 
 step "3/3 Install omarchy-4.0.6 and xdg-terminal-exec-0.14.4 (fetches 125 MB from GitHub)"
 emerge --ask --verbose --oneshot gui-apps/omarchy x11-misc/xdg-terminal-exec

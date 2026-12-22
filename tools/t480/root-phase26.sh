@@ -12,7 +12,7 @@
 # Every step is idempotent, so it is safe to re-run after a failure.
 #
 # Run it with sudo:
-#   sudo bash ~/src/omarchy-gentoo/tools/root-phase26.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase26.log
+#   sudo bash ~/src/omarchy-gentoo/tools/t480/root-phase26.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase26.log
 
 set -euo pipefail
 # set -e stops without a word; say where, and that the rest didn't run.
@@ -48,7 +48,7 @@ snapper --config root create --cleanup-algorithm number --print-number \
 	--description "before omarchy-gentoo phase 26"
 
 step "2/4 Update the overlay copy (omarchy-4.5.0-r3)"
-bash "$here/sync-to-system.sh"
+bash "$here/../sync-to-system.sh"
 
 step "3/4 Install omarchy-4.5.0-r3"
 # The merge rewrites Omarchy's Hyprland config files, so the guard holds

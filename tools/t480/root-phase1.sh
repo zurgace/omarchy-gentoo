@@ -2,7 +2,7 @@
 # omarchy-gentoo, phase 1 (root): groundwork plus the lean Omarchy core.
 # Every step is idempotent, so it is safe to re-run after a failure.
 #
-#   sudo bash ~/src/omarchy-gentoo/tools/root-phase1.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase1.log
+#   sudo bash ~/src/omarchy-gentoo/tools/t480/root-phase1.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase1.log
 
 set -euo pipefail
 
@@ -36,7 +36,7 @@ sed -i 's/^VIDEO_CARDS="intel iris i965"$/VIDEO_CARDS="intel"/' /etc/portage/mak
 [[ -d /etc/portage/gnupg ]] || getuto
 
 step "3/9 Install the overlay (root-owned copy) as repository 'omarchy-gentoo'"
-bash "$here/sync-to-system.sh"
+bash "$here/../sync-to-system.sh"
 if [[ ! -f /etc/portage/repos.conf/omarchy-gentoo.conf ]]; then
 	cat >/etc/portage/repos.conf/omarchy-gentoo.conf <<EOF
 [omarchy-gentoo]

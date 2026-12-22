@@ -10,7 +10,7 @@
 #   so sudo asks for your password again, as wheel's rule in /etc/sudoers says.
 # Every step is idempotent, so it is safe to re-run after a failure.
 #
-#   sudo bash ~/src/omarchy-gentoo/tools/root-phase9.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase9.log
+#   sudo bash ~/src/omarchy-gentoo/tools/t480/root-phase9.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase9.log
 
 set -euo pipefail
 
@@ -44,7 +44,7 @@ snapper --config root create --cleanup-algorithm number --print-number \
 	--description "before omarchy-gentoo phase 9"
 
 step "3/6 Update the overlay copy (gentoo-update-1.1.0)"
-bash "$here/sync-to-system.sh"
+bash "$here/../sync-to-system.sh"
 
 step "4/6 Install gentoo-update-1.1.0"
 emerge --ask --verbose --oneshot app-portage/gentoo-update

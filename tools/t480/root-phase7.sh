@@ -4,7 +4,7 @@
 # shutdown (app-portage/gentoo-update, omarchy-4.0.4-r6).
 # Every step is idempotent, so it is safe to re-run after a failure.
 #
-#   sudo bash ~/src/omarchy-gentoo/tools/root-phase7.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase7.log
+#   sudo bash ~/src/omarchy-gentoo/tools/t480/root-phase7.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase7.log
 
 set -euo pipefail
 
@@ -24,7 +24,7 @@ snapper --config root create --cleanup-algorithm number --print-number \
 	--description "before omarchy-gentoo phase 7"
 
 step "2/5 Update the overlay copy (gentoo-update-1.0.0, omarchy-4.0.4-r6)"
-bash "$here/sync-to-system.sh"
+bash "$here/../sync-to-system.sh"
 
 step "3/5 Install gentoo-update and omarchy-4.0.4-r6"
 # omarchy-r6 depends on gentoo-update, so both stay installed for depclean.

@@ -14,7 +14,7 @@
 # Every step is idempotent, so it is safe to re-run after a failure.
 #
 # Run it with sudo:
-#   sudo bash ~/src/omarchy-gentoo/tools/root-phase27.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase27.log
+#   sudo bash ~/src/omarchy-gentoo/tools/t480/root-phase27.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase27.log
 
 set -euo pipefail
 trap 'rc=$?; printf "\n\033[1;31m==> Stopped at line %s (exit %s): %s\033[0m\n    The steps after it did not run. Fix the cause, then run this script again.\n" "$LINENO" "$rc" "$BASH_COMMAND" >&2' ERR

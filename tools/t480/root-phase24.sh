@@ -10,7 +10,7 @@
 #   (ffmpeg, already installed) and decodes it at screen size.
 # Every step is idempotent, so it is safe to re-run after a failure.
 #
-#   sudo bash ~/src/omarchy-gentoo/tools/root-phase24.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase24.log
+#   sudo bash ~/src/omarchy-gentoo/tools/t480/root-phase24.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase24.log
 
 set -euo pipefail
 
@@ -30,7 +30,7 @@ snapper --config root create --cleanup-algorithm number --print-number \
 	--description "before omarchy-gentoo phase 24"
 
 step "2/3 Update the overlay copy (omarchy-4.5.0-r1)"
-bash "$here/sync-to-system.sh"
+bash "$here/../sync-to-system.sh"
 
 step "3/3 Install omarchy-4.5.0-r1"
 omarchy-hyprland-reload-guard pause

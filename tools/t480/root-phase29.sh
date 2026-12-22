@@ -7,7 +7,7 @@
 # Every step is idempotent, so it is safe to re-run after a failure.
 #
 # Run it with sudo:
-#   sudo bash ~/src/omarchy-gentoo/tools/root-phase29.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase29.log
+#   sudo bash ~/src/omarchy-gentoo/tools/t480/root-phase29.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase29.log
 
 set -euo pipefail
 trap 'rc=$?; printf "\n\033[1;31m==> Stopped at line %s (exit %s): %s\033[0m\n    The steps after it did not run (exit 130: you answered No). Fix the cause, then run this script again.\n" "$LINENO" "$rc" "$BASH_COMMAND" >&2' ERR
@@ -29,7 +29,7 @@ snapper --config root create --cleanup-algorithm number --print-number \
 	--description "before omarchy-gentoo phase 29"
 
 step "2/4 Update the overlay copy"
-bash "$here/sync-to-system.sh"
+bash "$here/../sync-to-system.sh"
 
 step "3/4 Install omarchy-4.6.1-r1"
 # The merge rewrites Omarchy's Hyprland config files: hold auto-reload off.

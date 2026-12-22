@@ -14,7 +14,7 @@
 # - New dependency: x11-apps/xsetroot (restores the X cursor after startup).
 # Every step is idempotent, so it is safe to re-run after a failure.
 #
-#   sudo bash ~/src/omarchy-gentoo/tools/root-phase23.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase23.log
+#   sudo bash ~/src/omarchy-gentoo/tools/t480/root-phase23.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase23.log
 
 set -euo pipefail
 
@@ -37,7 +37,7 @@ snapper --config root create --cleanup-algorithm number --print-number \
 	--description "before omarchy-gentoo phase 23"
 
 step "2/5 Update the overlay copy (omarchy-4.5.0)"
-bash "$here/sync-to-system.sh"
+bash "$here/../sync-to-system.sh"
 distdir=$(portageq distdir)
 if [[ -f $tarball && ! -f $distdir/omarchy-4.5.0.tar.gz ]]; then
 	install -m 0664 -o portage -g portage "$tarball" "$distdir/"

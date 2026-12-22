@@ -3,7 +3,7 @@
 # that matches it (omarchy-4.0.4-r5).
 # Every step is idempotent, so it is safe to re-run after a failure.
 #
-#   sudo bash ~/src/omarchy-gentoo/tools/root-phase6.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase6.log
+#   sudo bash ~/src/omarchy-gentoo/tools/t480/root-phase6.sh 2>&1 | tee ~/src/omarchy-gentoo/tools/logs/phase6.log
 
 set -euo pipefail
 
@@ -23,7 +23,7 @@ snapper --config root create --cleanup-algorithm number --print-number \
 	--description "before omarchy-gentoo phase 6"
 
 step "2/3 Update the overlay copy (omarchy-4.0.4-r5)"
-bash "$here/sync-to-system.sh"
+bash "$here/../sync-to-system.sh"
 
 step "3/3 Install omarchy-4.0.4-r5: GENTOO login screen, matching lock screen"
 emerge --ask --verbose --oneshot gui-apps/omarchy
