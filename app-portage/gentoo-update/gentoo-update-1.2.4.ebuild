@@ -12,7 +12,7 @@ HOMEPAGE="https://wiki.gentoo.org/wiki/Handbook:AMD64/Working/Portage"
 S="${WORKDIR}"
 
 # Icons: the Gentoo logo (CC-BY-SA-2.5), from Symbols Nerd Font's glyph.
-LICENSE="GPL-2 CC-BY-SA-2.5"
+LICENSE="MIT CC-BY-SA-2.5"
 SLOT="0"
 KEYWORDS="~amd64"
 REQUIRED_USE="${PYTHON_REQUIRED_USE}"

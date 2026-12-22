@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# Copyright 2026 Gentoo Authors
-# Distributed under the terms of the GNU General Public License v2
+# Copyright (c) 2026 zurgace
+# SPDX-License-Identifier: MIT
 
 """gentoo-update: keep this Gentoo system up to date.
 
