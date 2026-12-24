@@ -19,12 +19,10 @@ from pathlib import Path
 MENU = "default/omarchy/omarchy-menu.jsonc"
 
 # Rows that need pacman/AUR, systemd-only tools, Arch's boot stack (Limine,
-# Plymouth, mkinitcpio) or hardware this port does not support, and the
-# settings of features left out to save memory (the dock).
+# Plymouth, mkinitcpio) or hardware this port does not support.
 HIDE = [
     "trigger.toggle.crash-capture-on",   # coredumpctl
     "trigger.toggle.crash-capture-off",
-    "appearance.dock",                # the dock is off (shell.json disabledPlugins)
     "setup.default.dictation",        # Superwhisper/Voxtype via pacman
     "setup.default.browser",          # installs with pacman when the command is missing,
                                       # and Gentoo's Brave is brave-browser-stable
@@ -55,12 +53,10 @@ HIDE = [
     "update.kernel",                  # Limine boot entries
     # 4.6
     "setup.region",                   # locale-gen, timedatectl, pacman mirrors (cn/global)
-    "setup.keyboard.input-methods",   # Fcitx input methods via pacman
     "setup.network.hostname",         # hostnamectl
     "remove.factory-reset",           # Arch factory reset from a btrfs snapshot
     "install.cli",                    # pacman/AUR CLIs
     "remove.cli",
-    "update.config.dock",             # the dock is off
     "update.process.browser",         # restarts the prewarmed browser (a systemd user unit)
     "learn.herdr-keybindings",        # herdr isn't installed
 ]
@@ -70,11 +66,29 @@ OVERRIDE = {
     "apps": {
         "action": None,
     },
+    # Settings of extras (omarchy-extras), shown while those are on.
+    "appearance.dock": {
+        "when": "omarchy-extras --has dock",
+    },
+    "update.config.dock": {
+        "when": "omarchy-extras --has dock",
+    },
+    "setup.keyboard.input-methods": { # upstream's picker installs with pacman
+        "when": "omarchy-toggle-enabled input-methods",
+        "action": "fcitx5-configtool",
+    },
     # gentoo-update's window: the same one its tray icon opens.
     "update.omarchy": {
         "action": "gentoo-update --open",
     },
 }
+
+# A row of this port's own, after install.package. A new id, because upstream's
+# translations carry the labels of the ids they know.
+EXTRAS = (
+    '"install.extras": {"icon":"󰏓","label":"Extras","action":'
+    '"omarchy-launch-floating-terminal-with-presentation omarchy-extras"},\n'
+)
 
 ENTRY = re.compile(r'^(?P<indent>\s*)"(?P<id>[^"]+)":\s*(?P<obj>\{.*\})(?P<comma>,?)\s*$')
 
@@ -83,7 +97,7 @@ def main(src: Path) -> int:
     path = src / MENU
     old = path.read_text().splitlines(keepends=True)
     new = []
-    todo = set(HIDE) | set(OVERRIDE)
+    todo = set(HIDE) | set(OVERRIDE) | {"install.package"}
     for line in old:
         m = ENTRY.match(line)
         if not m or m["id"] not in todo:
@@ -97,6 +111,10 @@ def main(src: Path) -> int:
                 entry.pop(key, None)
             else:
                 entry[key] = value
+        if m["id"] == "install.package":
+            new += [line, m["indent"] + EXTRAS]
+            todo.discard(m["id"])
+            continue
         obj = json.dumps(entry, ensure_ascii=False, separators=(",", ":"))
         new.append(f'{m["indent"]}"{m["id"]}": {obj}{m["comma"]}\n')
         todo.discard(m["id"])

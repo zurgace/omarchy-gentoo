@@ -31,6 +31,14 @@ if [[ $mode == omarchy ]]; then
 	. "$OMARCHY_PATH/default/uwsm/default"
 	[[ -r $HOME/.config/uwsm/default ]] && . "$HOME/.config/uwsm/default"
 
+	# Input methods, if chosen in omarchy-extras: apps and the bar's keyboard
+	# widget learn of Fcitx from these.
+	if omarchy-toggle-enabled input-methods && command -v fcitx5 >/dev/null; then
+		set -a
+		. "$OMARCHY_PATH/default/environment.d/10-omarchy-fcitx.conf"
+		set +a
+	fi
+
 	# First login: move the old Hyprland config to ~/.config/hypr-legacy and
 	# seed Omarchy's user configs, before Hyprland reads any of them.
 	if [[ ! -f $state/user-setup-done ]]; then

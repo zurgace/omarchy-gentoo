@@ -35,16 +35,33 @@ What this port changes, and why. You don't need any of this to use it; the
   Arch-only menu rows; `files/openrc/replace/` swaps in Gentoo versions of the
   update and package scripts, and Omarchy 4.0's grim + slurp screenshot script
   (4.5's needs Omasnap, which pulls in Qt and Tesseract).
-- Lean (it is developed on a laptop with 16 GB): `files/omarchy-*-lean.patch` and
-  the ebuild leave out the 4.5/4.6 pieces that would stay in memory all session.
-  The dock is off (`"disabledPlugins": ["omarchy.dock"]` in `shell.json`; delete that entry
-  to bring it back), and with it Super+M (minimized windows wait for the dock);
-  Super+Alt+Space and Apps open the app list instead of the dock's grid. The
-  default bar has no Elsewhen clock (it can still be added). The keyboard
-  widget doesn't start the Python watcher for Fcitx input methods, Super+I and
-  Ctrl+Space (Fcitx) are unbound, the herdr server isn't started, and the theme
-  intro videos (which need owe, the video wallpaper engine) aren't installed.
-  4.6's prewarmed hidden browser isn't started either.
+- Extras: the package installs the desktop without what is optional or stays in
+  memory all session, and `omarchy-extras` (Install > Extras, offered at the
+  first login) adds it, so there is one build for every computer. Without them,
+  through `files/omarchy-*-lean.patch` and the ebuild:
+  - The dock is off (`"disabledPlugins": ["omarchy.dock"]` in `shell.json`). Super+M,
+    which only makes sense with it, and Super+Alt+Space for its app grid come
+    from a Hyprland toggle, `dock-keys`.
+  - The default bar has no Elsewhen clock.
+  - 4.6's prewarmed hidden browser and Fcitx run only while the toggles
+    `browser-prewarm` and `input-methods` are on
+    (`omarchy-openrc-session-services` starts them). `omarchy-session` sets
+    Fcitx's environment, which is also what the bar's keyboard widget goes by
+    before it starts its watcher; the keys are a Hyprland toggle too.
+  - Apps are plain Portage packages. What they need beyond stable keywords goes
+    to `/etc/portage/package.*/omarchy-extras`.
+
+  The memory figures it shows were measured on Omarchy 4.6.1 in a hidden
+  Hyprland session at 1920x1080 (Pss, 2026-12): the shell took 122 MB, 135 with
+  the dock, 151 after its app grid had been opened, and 6 more with the world
+  clocks; a hidden Brave with a new profile 294 (upstream says 380 for theirs);
+  Fcitx 15 without an engine loaded, plus 19 for the widget's watcher
+  (upstream's figure).
+
+  Not on offer, since neither Gentoo nor GURU has them: video wallpapers and
+  theme intros (owe), dictation, the herdr server, Folio, Aether and Omarchy's
+  small apps. Local AI models are left out too: Ollama is packaged, but a model
+  takes gigabytes, and nothing here has been tested with it.
 - System settings from 4.5 that cost no memory: `/etc/sysctl.d/99-omarchy-sysctl.conf`
   (BBR + fq, reclaim and writeback tuning; its zram swappiness is commented out,
   so the machine's own setting stays in charge), `90-omarchy-arp.conf`, the

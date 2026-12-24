@@ -63,17 +63,23 @@ index 8b42414..53bf4d3 100644
      ]
      sizeProbe.running = true
 diff --git a/shell/plugins/bar/widgets/KeyboardLayout.qml b/shell/plugins/bar/widgets/KeyboardLayout.qml
-index 74a153d..7631014 100644
 --- a/shell/plugins/bar/widgets/KeyboardLayout.qml
 +++ b/shell/plugins/bar/widgets/KeyboardLayout.qml
-@@ -45,7 +45,9 @@ BarWidget {
+@@ -1,4 +1,5 @@
+ import QtQuick
++import Quickshell
+ import Quickshell.Hyprland
+ import Quickshell.Io
+ import qs.Ui
+@@ -45,7 +46,10 @@ BarWidget {
      briefsProc.running = true
    }
    readonly property string layoutLabel: KeyboardLayoutModel.shortLabel(layoutFull, layoutBriefs)
 -  readonly property var inputState: InputMethodState.state
-+  // omarchy-gentoo: no input methods (Fcitx), so no InputMethodState: it keeps
-+  // a Python watcher (indicator.py) running for as long as the shell runs.
-+  readonly property var inputState: ({})
++  // omarchy-gentoo: InputMethodState keeps a watcher running for as long as the
++  // shell runs, so only touch it in a session with Fcitx (omarchy-session sets
++  // this when omarchy-extras turned input methods on).
++  readonly property var inputState: Quickshell.env("INPUT_METHOD") === "fcitx" ? InputMethodState.state : ({})
    readonly property bool multipleInputs: (inputState.methods || []).length > 1
    readonly property string inputLabel: KeyboardLayoutModel.inputLabel(inputState, layoutLabel)
  

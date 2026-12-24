@@ -21,17 +21,20 @@ tree. Update the version in the README too.
 Run upstream's own tests (`test/shell.d`) against the installed image
 (`ebuild ... install`, with `test/` and `etc/` copied in), since `src_prepare`
 changes files too. They then differ from a pristine tree only where this port means to: `menu-test`
-(the hidden dock and crash-capture rows), `i18n-test` (the lock strings the
-Gentoo lock page doesn't show), `lock-poster-test` (no wallpaper on the lock
+(the hidden crash-capture rows), `i18n-test` (Install > Extras, which upstream's
+translations don't know, and the lock strings the Gentoo lock page doesn't show), `lock-poster-test` (no wallpaper on the lock
 page), `lock-fingerprint-indicator-test` (upstream's lock page shrinks long
 passwords' dots; the Gentoo page stops them at the box) and
-`hyprland-jis-bindings-test` (no Fcitx Ctrl+Space). Don't run the whole suite
+`hyprland-jis-bindings-test` (Fcitx's Ctrl+Space is in a toggle). Don't run the whole suite
 with your real HOME: some tests write to it (bar-test rewrites shell.json).
 
 Then review the release's new `migrations/` by hand: nothing here runs them (upstream's `omarchy-update`
 does, and stops at the first that fails, as the many that call pacman would).
 Run the ones that apply as yourself, after the install, and mark each as done
 with `touch ~/.local/state/omarchy/migrations/<name>.sh`.
+
+`tools/test-extras.py` checks the extras dialog: what it suggests at 16 and
+32 GB, and what it would run. Its packages can be checked with `emerge -p`.
 
 ## Test the installer on a clean system
 

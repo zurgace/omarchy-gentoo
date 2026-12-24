@@ -86,7 +86,8 @@ Type your password at this screen, and Omarchy starts:
 
 ![The login screen: GENTOO in Omarchy's lettering above a password box](docs/login.png)
 
-The first login takes a few seconds longer, while it sets up your account.
+The first login takes a few seconds longer, while it sets up your account. Then a
+window offers [the extras](#extras-and-what-they-cost-in-memory).
 
 <details>
 <summary><b>Rather do it by hand?</b> The same steps, without the script</summary>
@@ -147,8 +148,8 @@ is done, to break a build loop.
 Then, in this order:
 
 1. **Get online.** Wired just works. For Wi-Fi, press Super + Ctrl + N.
-2. **Get a browser.** None is installed. In a terminal:
-   `sudo emerge --ask --getbinpkg www-client/firefox-bin`. After that,
+2. **Pick your extras.** Install > Extras in the menu, if you closed the window
+   that offered them. Tick a browser at least, since none is installed:
    Super + Shift + B opens it.
 3. **Pick a theme**: Super + Ctrl + T. Super + Ctrl + Space changes the wallpaper.
 
@@ -165,6 +166,29 @@ More keys worth knowing:
 | Print | Screenshot |
 | Super + Ctrl + L | Lock |
 | Super + Escape | Suspend, restart, shut down |
+
+### Extras, and what they cost in memory
+
+The install is the desktop itself. **Install > Extras** adds the rest of what
+Omarchy has on Arch, or takes it away again. It suggests what suits your
+computer: under 20 GB of memory, it leaves out everything that stays in memory
+all session. You have the last word on each line.
+
+| Stays in memory all session | Costs about | Suggested |
+|---|---|---|
+| Hidden browser, so Chrome or Brave opens instantly | 300 MB | 20 GB and up |
+| Dock, with minimize (Super + M) and an app grid | 15 to 30 MB | 20 GB and up |
+| World clocks in the bar | 6 MB | 20 GB and up |
+| Docker; printing | a service each, not measured | 20 GB and up |
+| Japanese, Korean or Chinese typing (Fcitx) | 35 MB | if you need it |
+
+| Only takes disk space until you open it | |
+|---|---|
+| Terminal tools, Neovim, screen recording, copying text off the screen, ImageMagick and yt-dlp, network shares, fonts, LibreOffice, Firefox | always suggested |
+| Google Chrome, Obsidian | not free software, so yours to choose |
+
+A program you open costs memory like anywhere else: a browser with a few tabs
+usually takes far more than the dock or the clocks.
 
 [Omarchy's manual](https://learn.omacom.io/2/the-omarchy-manual) covers the
 desktop itself. Where it says `pacman` or `yay`, use `emerge`, or
@@ -188,18 +212,15 @@ Your settings live in `~/.config/hypr` and `~/.config/omarchy`; updates leave
 them alone.
 
 - **Everything too big or too small?** Super + Ctrl + D sets the scale of each screen.
-- **Optional apps** Omarchy has keys or menus for, but that aren't pulled in:
-  `sys-process/btop` (Super + Shift + T), `app-editors/neovim`,
-  `net-misc/chrony` (Update > Time).
-- **Want the dock?** It is off to save memory. Delete `"omarchy.dock"` from
-  `disabledPlugins` in `~/.config/omarchy/shell.json`, then log in again.
+- **More of Omarchy, or less:** Install > Extras has the dock, more apps and
+  input methods. Update > Time also needs `net-misc/chrony`.
 - **Other keyboard variants:** add a line such as `XKBVARIANT=nodeadkeys` to
   `/etc/vconsole.conf`.
 - **Your own words on the screensaver:** Appearance > Branding > Screensaver.
 
 What else differs from Omarchy on Arch: menu rows that only make sense on Arch
-are hidden, video wallpapers, dictation and Asian input methods are left out,
-and Files opens Thunar. [How it works](docs/how-it-works.md) has the full list
+are hidden, video wallpapers, dictation, Herdr and Omarchy's own small apps are
+missing because nobody has packaged them for Gentoo, and Files opens Thunar. [How it works](docs/how-it-works.md) has the full list
 and the reasons.
 
 ## If something goes wrong

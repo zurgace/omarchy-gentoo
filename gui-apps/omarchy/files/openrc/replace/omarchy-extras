@@ -1,0 +1,266 @@
+#!/bin/bash
+
+# omarchy:summary=Choose which of Omarchy's optional parts this computer has, with what each costs in memory
+# omarchy:args=[--recommended | --has <extra>]
+# omarchy:requires-sudo=true
+#
+# omarchy-gentoo's own (Install > Extras). The package installs only the desktop;
+# this adds the rest of what Omarchy has on Arch, and takes it away again.
+# --recommended ticks what suits this computer's memory; without it, the ticks
+# are what is there now. --has is for the menu: true if that extra is on.
+
+set -uo pipefail
+
+# id|memory it holds all session|name|packages
+# "" = none until opened. Measured on Omarchy 4.6.1 at 1920x1080 (see
+# docs/how-it-works.md); "its service" holds some too, but hasn't been measured.
+extras=(
+	"browser|300 MB|Hidden browser: Chrome or Brave opens instantly|"
+	"dock|15 to 30 MB|Dock: with minimize (Super+M) and an app grid|"
+	"clocks|6 MB|World clocks in the bar|"
+	"docker|its service|Docker|app-containers/docker app-containers/docker-compose app-containers/docker-buildx"
+	"printing|its service|Printing|net-print/cups net-print/cups-filters app-admin/system-config-printer"
+	"japanese|35 MB|Japanese typing|app-i18n/mozc"
+	"korean|35 MB|Korean typing|app-i18n/fcitx-hangul"
+	"chinese|35 MB|Chinese typing|app-i18n/fcitx-chinese-addons app-i18n/fcitx-chewing"
+	"terminal||Terminal tools: fzf zoxide starship eza bat fd ripgrep tmux btop lazygit|app-shells/fzf app-shells/zoxide app-shells/starship sys-apps/eza sys-apps/bat sys-apps/fd sys-apps/ripgrep app-misc/tmux sys-process/btop dev-vcs/lazygit"
+	"neovim||Neovim|app-editors/neovim"
+	"recording||Screen recording|media-video/gpu-screen-recorder"
+	"ocr||Copy text and QR codes off the screen|app-text/tesseract media-gfx/zbar"
+	"media||Image and video tools: ImageMagick and yt-dlp|media-gfx/imagemagick net-misc/yt-dlp"
+	"files||Phones and network shares in Files; Disks; thumbnails|gnome-base/gvfs sys-apps/gnome-disk-utility xfce-base/tumbler"
+	"fonts||Fonts for every language|media-fonts/noto media-fonts/noto-cjk media-fonts/noto-emoji"
+	"office||LibreOffice; Papers (PDF); Pinta (drawing) - 2 GB download|app-office/libreoffice-bin app-text/papers media-gfx/pinta"
+	"firefox||Firefox|www-client/firefox-bin"
+	"chrome||Google Chrome (not free software)|www-client/google-chrome"
+	"obsidian||Obsidian notes (not free software)|app-office/obsidian"
+)
+fcitx="app-i18n/fcitx app-i18n/fcitx-gtk app-i18n/fcitx-qt app-i18n/fcitx-configtool"
+
+is_typing() { [[ $1 == japanese || $1 == korean || $1 == chinese ]]; }
+
+packages_of() {
+	local row
+	for row in "${extras[@]}"; do
+		[[ ${row%%|*} == "$1" ]] && printf '%s' "${row##*|}"
+	done
+	is_typing "$1" && printf ' %s' "$fcitx"
+}
+
+shell_config() {
+	local file=$HOME/.config/omarchy/shell.json
+	[[ -s $file ]] || file=$OMARCHY_PATH/config/omarchy/shell.json
+	jq -e "$1" "$file" >/dev/null 2>&1
+}
+
+has() {
+	local package
+	case $1 in
+	browser) omarchy-toggle-enabled browser-prewarm ;;
+	dock) shell_config '(.disabledPlugins // []) | index("omarchy.dock") | not' ;;
+	clocks) shell_config '[.bar.layout[]?[]? | .id?] | index("omarchy.elsewhen")' ;;
+	*)
+		is_typing "$1" && ! omarchy-toggle-enabled input-methods && return 1
+		for package in $(packages_of "$1"); do
+			qlist -Iqe "$package" >/dev/null || return 1
+		done
+		;;
+	esac
+}
+
+# Below 20 GB (16 GB computers and smaller), what stays in memory is left out.
+# Everyone chooses their own typing and non-free software.
+low_memory() { (($(awk '/^MemTotal:/ { print $2 }' "${OMARCHY_MEMINFO:-/proc/meminfo}") < 20000000)); }
+recommended() { # ID MEMORY
+	is_typing "$1" && return 1
+	[[ $1 == chrome || $1 == obsidian ]] && return 1
+	[[ -z $2 ]] || ! low_memory
+}
+
+portage_line() { # KIND LINE: package.KIND may be a directory or one file
+	local file=/etc/portage/package.$1
+	[[ -f $file ]] || file+=/omarchy-extras
+	sudo grep -qsxF -- "$2" "$file" && return
+	sudo mkdir -p "${file%/*}" && sudo tee -a "$file" <<<"$2" >/dev/null
+}
+
+portage_settings() { # ID: what it needs beyond a stable Gentoo's defaults
+	case $1 in
+	terminal) portage_line accept_keywords "dev-vcs/lazygit::guru ~amd64" ;;
+	recording) portage_line accept_keywords "media-video/gpu-screen-recorder::guru ~amd64" ;;
+	japanese) portage_line use "app-i18n/mozc fcitx5 -ibus" ;;
+	chrome) portage_line license "www-client/google-chrome google-chrome" ;;
+	obsidian)
+		portage_line accept_keywords "app-office/obsidian::guru ~amd64" &&
+			portage_line license "app-office/obsidian Obsidian-EULA"
+		;;
+	esac
+}
+
+service() { # on|off NAME
+	if [[ $1 == on ]]; then
+		[[ -e /etc/runlevels/default/$2 ]] || sudo rc-update add "$2" default
+		sudo rc-service --ifstopped "$2" start
+	elif [[ -e /etc/runlevels/default/$2 ]]; then
+		sudo rc-update del "$2" default
+		sudo rc-service --ifstarted "$2" stop
+	fi
+}
+
+# The parts without packages, or that need more than their packages.
+switch() { # on|off ID
+	case $1:$2 in
+	on:browser) omarchy-toggle browser-prewarm on ;;
+	off:browser) omarchy-toggle browser-prewarm off ;;
+	on:dock)
+		omarchy-plugin-enable omarchy.dock && omarchy-dock visibility first-app &&
+			omarchy-hyprland-toggle dock-keys on
+		;;
+	off:dock)
+		# "off" also brings minimized windows back, which only the dock can show.
+		omarchy-dock visibility off && omarchy-plugin-disable omarchy.dock &&
+			omarchy-hyprland-toggle dock-keys off
+		;;
+	on:clocks) omarchy-bar put omarchy.elsewhen --section centerEnd --index 0 ;;
+	off:clocks) omarchy-plugin-disable omarchy.elsewhen ;;
+	*:docker) service "$1" docker ;;
+	*:printing) service "$1" cupsd ;;
+	esac
+}
+
+input_methods() { # on|off
+	omarchy-toggle input-methods "$1"
+	if [[ $1 == on ]]; then
+		mkdir -p ~/.config/fcitx5
+		cp -Rn "$OMARCHY_PATH/config/fcitx5/." ~/.config/fcitx5/
+	fi
+	omarchy-hyprland-toggle input-methods "$1"
+}
+
+die() {
+	printf '\n%s\n' "$@" >&2
+	exit 1
+}
+
+if [[ ${1:-} == --has ]]; then
+	has "${2:?usage: omarchy-extras --has <extra>}"
+	exit
+fi
+
+# --- Ask -----------------------------------------------------------------------
+
+labels=() ticked=() before=() ids=()
+for row in "${extras[@]}"; do
+	IFS='|' read -r id memory name _ <<<"$row"
+	label=$name
+	[[ -z $memory ]] || label+=" [in memory all session: $memory]"
+	ids+=("$id") labels+=("$label")
+	if has "$id"; then
+		before+=("$id") ticked+=("$label")
+	elif [[ ${1:-} == --recommended ]] && recommended "$id" "$memory"; then
+		ticked+=("$label")
+	fi
+done
+
+gigabytes=$(awk '/^MemTotal:/ { printf "%.0f", $2 / 1048576 }' "${OMARCHY_MEMINFO:-/proc/meminfo}")
+header="Omarchy's extras. This computer has $gigabytes GB of memory"
+if low_memory; then
+	header+=", so think twice about
+those that stay in memory all session. "
+else
+	header+=", enough for all of them.
+"
+fi
+header+="The others only take disk space until you open them.
+X ticks or unticks, Enter goes on, Esc changes nothing."
+
+selected=$(IFS=,; echo "${ticked[*]}")
+picked=$(printf '%s\n' "${labels[@]}" |
+	gum choose --no-limit --height 22 --header "$header" --selected "$selected") || exit 130
+
+after=() add=() drop=()
+for i in "${!ids[@]}"; do
+	id=${ids[i]}
+	had=0 want=0
+	[[ " ${before[*]} " == *" $id "* ]] && had=1
+	grep -qxF -- "${labels[i]}" <<<"$picked" && want=1 && after+=("$id")
+	((want && !had)) && add+=("$id")
+	((had && !want)) && drop+=("$id")
+done
+if ((${#add[@]} + ${#drop[@]} == 0)); then
+	echo "Nothing to change."
+	exit 0
+fi
+[[ -z ${add[*]} ]] || echo "Adding: ${add[*]}"
+[[ -z ${drop[*]} ]] || echo "Removing: ${drop[*]}"
+
+# --- Do it -----------------------------------------------------------------------
+
+failed=()
+typing=off
+for id in "${after[@]}"; do is_typing "$id" && typing=on; done
+if [[ $typing == off ]] && omarchy-toggle-enabled input-methods; then
+	input_methods off
+fi
+
+for id in "${drop[@]}"; do switch off "$id" || failed+=("$id"); done
+
+keep=" "
+for id in "${after[@]}"; do keep+="$(packages_of "$id") "; done
+gone=()
+for id in "${drop[@]}"; do
+	for package in $(packages_of "$id"); do
+		[[ "$keep ${gone[*]} " == *" $package "* ]] || gone+=("$package")
+	done
+done
+if ((${#gone[@]})); then
+	echo "Taking out what nothing else needs. Look over emerge's list first."
+	sudo emerge --ask --depclean "${gone[@]}" || failed+=("removing packages")
+fi
+
+new=()
+for id in "${add[@]}"; do
+	read -ra packages <<<"$(packages_of "$id")"
+	new+=("${packages[@]}")
+done
+if ((${#new[@]})); then
+	[[ $(nmcli -t networking connectivity 2>/dev/null) != none ]] ||
+		die "There is no network. Connect first (Super+Ctrl+N), then open Install > Extras again."
+	for id in "${add[@]}"; do
+		portage_settings "$id" || die "Could not write the settings for $id in /etc/portage."
+	done
+	emerge=(emerge --ask --verbose --noreplace)
+	if [[ " $(portageq envvar FEATURES) " != *" getbinpkg "* ]] &&
+		gum confirm "Use Gentoo's signed binary packages where they fit? Much faster."; then
+		emerge=(env "FEATURES=binpkg-request-signature" "${emerge[@]}" --getbinpkg)
+	fi
+	sudo "${emerge[@]}" "${new[@]}" ||
+		die "Those packages were not all installed. Open Install > Extras to try again."
+fi
+
+for id in "${add[@]}"; do switch on "$id" || failed+=("$id"); done
+if [[ $typing == on ]] && ! omarchy-toggle-enabled input-methods; then
+	input_methods on || failed+=("typing")
+fi
+
+echo
+((${#failed[@]} == 0)) || die "These did not work, see above: ${failed[*]}"
+echo "Done."
+for id in "${add[@]}" "${drop[@]}"; do
+	if [[ $id == browser ]] || is_typing "$id"; then
+		echo "Log out and in again for the hidden browser or typing to change."
+		break
+	fi
+done
+for id in "${add[@]}"; do
+	case $id in
+	japanese | korean | chinese)
+		echo "Then pick your language in Setup > Keyboard > Input Methods. Super+I switches."
+		;;
+	docker) echo "Docker needs sudo. (Its group would give your account root without a password.)" ;;
+	terminal)
+		grep -qs 'default/bash/rc' ~/.bashrc ||
+			echo "For Omarchy's prompt and aliases too, add to ~/.bashrc: source $OMARCHY_PATH/default/bash/rc"
+		;;
+	esac
+done

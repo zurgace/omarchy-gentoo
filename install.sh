@@ -218,4 +218,5 @@ else
 	note "Log in as '$user' on the console and type: omarchy-session"
 fi
 note "Super+Space opens the menu, Super+Return a terminal, Super+K lists every key."
+note "The first login offers the extras: a browser, more apps, the dock. Install > Extras later on."
 note "If anything goes wrong: https://github.com/zurgace/omarchy-gentoo#if-something-goes-wrong"

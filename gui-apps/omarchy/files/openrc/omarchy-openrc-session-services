@@ -27,6 +27,15 @@ for hook in /usr/libexec/omarchy-openrc/session.d/*; do
 	[[ -f $hook && -x $hook ]] && setsid -f "$respawn" "${hook##*/}" "$hook"
 done
 
+# The extras that run all session (omarchy-extras turns them on). Both go when
+# the compositor does. A browser other than a Chromium-based one isn't kept.
+if omarchy-toggle-enabled browser-prewarm; then
+	(sleep 2; exec omarchy-launch-browser-prewarm) >/dev/null 2>&1 &
+fi
+if omarchy-toggle-enabled input-methods && command -v fcitx5 >/dev/null; then
+	setsid -f "$respawn" fcitx5 fcitx5 --replace --disable notificationitem
+fi
+
 # Turn the internal display back on if Omarchy left it disabled.
 if [[ -f $HOME/.local/state/omarchy/toggles/hypr/internal-monitor-disable.lua ]]; then
 	setsid -f omarchy-hw-recover-internal-monitor
@@ -41,4 +50,13 @@ if [[ -f $state/apply-theme-on-login ]]; then
 			omarchy-theme-set "$theme" &&
 			rm -f "$state/apply-theme-on-login"
 	) >>"$state/first-theme.log" 2>&1 &
+fi
+
+# And offer the extras, once.
+if [[ -f $state/offer-extras ]]; then
+	(
+		timeout 60 omarchy-notification-wait
+		rm -f "$state/offer-extras"
+		omarchy-launch-floating-terminal-with-presentation "omarchy-extras --recommended"
+	) >/dev/null 2>&1 &
 fi

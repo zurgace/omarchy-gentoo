@@ -15,10 +15,10 @@ SLOT="0"
 KEYWORDS="~amd64"
 
 # Lean core: the desktop, its shell, and what Omarchy's scripts call at runtime.
-# Optional apps (neovim, btop, screen recorder, OCR, ...) are left out, and so
-# are the resident extras (see the lean patch): the dock, video
-# backgrounds (owe), input methods (fcitx5), dictation, the herdr server and
-# 4.6's prewarmed hidden browser.
+# The rest is chosen after the first login, in omarchy-extras: optional apps
+# (neovim, btop, screen recorder, OCR, ...) and what would stay in memory all
+# session (the dock, input methods, the prewarmed hidden browser, ...). Not
+# packaged for Gentoo, so missing: video backgrounds (owe), dictation, herdr.
 # foot >= 1.26: Omarchy's theme templates write [colors-dark] sections.
 # 4.6 moved the screensaver and the themes' background stills into packages of
 # their own (omarchy-screensaver, omarchy-themes-backgrounds).
@@ -86,10 +86,9 @@ PATCHES=(
 	# Two batteries (BAT0, BAT1): a power widget each (omarchy.power and
 	# omarchy.power-2), and both together in the battery notification.
 	"${FILESDIR}"/${PN}-4.6.1-dual-battery.patch
-	# Leaves out what would stay in memory all session for features this
-	# install doesn't use: the dock (and Super+M, which needs it), the Elsewhen
-	# bar clock, the input-method watcher behind the keyboard widget, and the
-	# herdr server.
+	# Starts without what would stay in memory all session; omarchy-extras turns
+	# it on: the dock (and Super+M, which needs it), the Elsewhen bar clock and
+	# the input-method watcher behind the keyboard widget. No herdr server.
 	"${FILESDIR}"/${PN}-4.6.1-lean.patch
 )
 
@@ -98,16 +97,24 @@ src_prepare() {
 
 	# Gentoo versions of the scripts behind `omarchy update` and the bar's
 	# update icon (both hand over to gentoo-update), Install/Remove > Package,
-	# Update > Time, Update > Trackpad and screenshots (grim + slurp, not Omasnap).
+	# Update > Time, Update > Trackpad and screenshots (grim + slurp, not Omasnap),
+	# and one that is new: Install > Extras.
 	cp "${FILESDIR}"/openrc/replace/* bin/ || die
 
 	# 4.6 replaced SDDM with greetd and dropped its theme; this install keeps
 	# SDDM, so it carries 4.5.0's theme (and the lock page below draws with it).
 	cp -r "${FILESDIR}"/sddm default/sddm || die
-	# Super+I and Ctrl+Space drive Fcitx input methods, which aren't installed.
-	# The file stays, empty: default/hypr/omarchy.lua requires it by name.
-	echo '-- omarchy-gentoo: no Fcitx input methods, so no Super+I or Ctrl+Space.' \
+	# Keys that only work with an extra become Hyprland toggles, which
+	# omarchy-extras switches: the dock's, and Super+I and Ctrl+Space for Fcitx.
+	# input-method.lua stays, empty: default/hypr/omarchy.lua requires it by name.
+	cp "${FILESDIR}"/openrc/toggles/*.lua default/hypr/toggles/ || die
+	mv default/hypr/bindings/input-method.lua default/hypr/toggles/input-methods.lua || die
+	echo '-- omarchy-gentoo: see default/hypr/toggles/input-methods.lua.' \
 		> default/hypr/bindings/input-method.lua || die
+	# Gentoo's name for Brave.
+	sed -i 's:/usr/bin/brave |:/usr/bin/brave | /usr/bin/brave-browser-stable |:' \
+		bin/omarchy-launch-browser-prewarm || die
+	grep -q brave-browser-stable bin/omarchy-launch-browser-prewarm || die
 
 	# GENTOO in place of OMARCHY on the login screen (tools/gen-gentoo-wordmark.py),
 	# and the same images for the lock screen, so the two pages match. Also as
@@ -225,6 +232,9 @@ pkg_postinst() {
 	elog "~/.config/hypr to ~/.config/hypr-legacy, backs up the configs it replaces"
 	elog "under ~/.local/state/omarchy-openrc/, and seeds Omarchy's user configs."
 	elog "Session log: ~/.local/state/omarchy-openrc/session.log"
+	elog
+	elog "Install > Extras in Omarchy's menu adds the rest of Omarchy (dock, apps,"
+	elog "input methods, ...) and says what each part costs in memory."
 	elog
 	elog "Omarchy's login screen: bash /var/db/repos/omarchy-gentoo/install.sh sets it"
 	elog "up. Copying 10-omarchy.conf into /etc/sddm.conf.d/ alone isn't enough on a new"

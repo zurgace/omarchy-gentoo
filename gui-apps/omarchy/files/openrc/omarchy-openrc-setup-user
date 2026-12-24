@@ -168,5 +168,6 @@ fi
 # 5. Omarchy's own first-run (Arch/systemd specific) is covered above.
 omarchy-done mark finalize-user
 omarchy-done mark first-run-user
+touch "$state/offer-extras"
 touch "$state/user-setup-done"
 log "done"
